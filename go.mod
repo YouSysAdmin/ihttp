@@ -1,6 +1,8 @@
 module github.com/yousysadmin/ihttp
 
-go 1.27.0
+go 1.27
+
+toolchain go1.27.3
 
 require (
 	github.com/bufbuild/protocompile v0.14.1
