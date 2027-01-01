@@ -211,7 +211,7 @@ func compileOne(r project.Rule) (Compiled, error) {
 // in a header.
 func (c Compiled) substitute(body []byte, expand expander) []byte {
 	for _, s := range c.subs {
-		body = s.re.ReplaceAll(body, []byte(expand(s.replace)))
+		body = s.re.ReplaceAll(body, []byte(template(s.re, s.replace, expand)))
 	}
 
 	return body

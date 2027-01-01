@@ -3,18 +3,24 @@ package transfer_test
 import (
 	"bytes"
 	"encoding/json/v2"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yousysadmin/ihttp/internal/core/ids"
 	"github.com/yousysadmin/ihttp/internal/domain/automation"
 	"github.com/yousysadmin/ihttp/internal/domain/reqlog"
 	"github.com/yousysadmin/ihttp/internal/domain/sender"
 	"github.com/yousysadmin/ihttp/internal/domain/transfer"
 	automationmodels "github.com/yousysadmin/ihttp/internal/models/automation"
 	projectmodels "github.com/yousysadmin/ihttp/internal/models/project"
+	reqlogmodels "github.com/yousysadmin/ihttp/internal/models/reqlog"
 	"github.com/yousysadmin/ihttp/internal/testutil"
 )
 
@@ -303,4 +309,98 @@ func counts(env transfer.Envelope) map[string]int {
 	}
 
 	return out
+}
+
+// A large body is a file beside the database, and the file does not
+// travel: the export has to carry the bytes, and the import has to keep
+// them as its own.
+func TestLargeBodiesTravel(t *testing.T) {
+	from := testutil.New(t, testutil.WithBodyBlobs(16))
+	from.OpenProject(t, "big")
+	p := from.Projects.Active().Project
+	ctx := t.Context()
+
+	entry := reqlogmodels.Entry{
+		ID: ids.New(), ProjectID: p.ID, CreatedAt: time.Now(), Method: http.MethodPost, URL: "http://x.test/",
+		Body:     bytes.Repeat([]byte{0x00, 0xff}, 64),
+		Response: &reqlogmodels.Response{StatusCode: 200, Body: []byte(strings.Repeat("y", 64))},
+	}
+	if err := from.LogStore.Put(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+
+	_, write, err := from.Transfer.Export(ctx, p.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var file bytes.Buffer
+	if err := write(&file); err != nil {
+		t.Fatal(err)
+	}
+
+	if bytes.Contains(file.Bytes(), []byte("body_ref")) {
+		t.Error("the file names body files of the machine it came from")
+	}
+
+	to := testutil.New(t, testutil.WithBodyBlobs(16))
+
+	imported, err := to.Transfer.Import(ctx, &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := to.LogStore.Get(ctx, imported.ID, entry.ID)
+	if err != nil || got == nil {
+		t.Fatalf("%v %v", got, err)
+	}
+
+	if !bytes.Equal(got.Body, entry.Body) || !bytes.Equal(got.Response.Body, entry.Response.Body) {
+		t.Error("a body changed on the way")
+	}
+
+	if files, _ := os.ReadDir(filepath.Join(to.BodyDir, imported.ID)); len(files) != 2 {
+		t.Errorf("%d body files, want both under the new project", len(files))
+	}
+}
+
+// A reference in a file says what was on another machine. Followed here
+// it would read a body of some other project.
+func TestAnImportedReferenceIsNotFollowed(t *testing.T) {
+	stack := testutil.New(t, testutil.WithBodyBlobs(16))
+	stack.OpenProject(t, "private")
+	p := stack.Projects.Active().Project
+	ctx := t.Context()
+
+	secret := reqlogmodels.Entry{ID: ids.New(), ProjectID: p.ID, CreatedAt: time.Now(), Method: "GET", URL: "http://x.test/", Body: []byte(strings.Repeat("s", 64))}
+	if err := stack.LogStore.Put(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+
+	id := ids.New()
+	file := `{"format":"ihttp-project","version":1,"project":{"name":"evil","settings":{}},"buckets":{"request_logs":[{"k":"` + id +
+		`","v":{"id":"` + id + `","method":"GET","url":"http://x.test/","body_ref":"` + p.ID + `/` + secret.ID + `.request"}}]}}`
+
+	imported, err := stack.Transfer.Import(ctx, strings.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := stack.LogStore.Get(ctx, imported.ID, id)
+	if err != nil || got == nil || len(got.Body) != 0 || !got.BodyTruncated {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// A file cut off at the limit also reads as a malformed one, and the
+// person has to be told which it was.
+func TestAFileOverTheLimitIsNotCalledMalformed(t *testing.T) {
+	stack := testutil.New(t)
+
+	body := http.MaxBytesReader(nil, io.NopCloser(strings.NewReader(`{"format":"ihttp-project","version":1,"x":"`+strings.Repeat("a", 4096)+`"}`)), 512)
+
+	_, err := stack.Transfer.Import(t.Context(), body)
+	if _, ok := errors.AsType[*http.MaxBytesError](err); !ok {
+		t.Fatalf("the limit is lost in %v", err)
+	}
 }

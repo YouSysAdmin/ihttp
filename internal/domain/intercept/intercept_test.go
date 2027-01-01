@@ -209,3 +209,44 @@ func TestDisablingReleasesWaitingRequests(t *testing.T) {
 		t.Fatalf("released request answered %d", got)
 	}
 }
+
+// net/http keeps the host out of the header map, so one written in the
+// editor has to be put where it is read from.
+func TestHostHeaderInAnEditIsSent(t *testing.T) {
+	stack := testutil.New(t)
+	stack.OpenProject(t, "host")
+	enable(t, stack, true, false, "")
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.Host)
+	}))
+	defer target.Close()
+
+	done := make(chan string, 1)
+
+	go func() {
+		res, err := stack.Client().Get(target.URL)
+		if err != nil {
+			done <- "err: " + err.Error()
+
+			return
+		}
+		defer func() { _ = res.Body.Close() }()
+
+		b, _ := io.ReadAll(res.Body)
+		done <- string(b)
+	}()
+
+	item := waitForItem(t, stack, intercept.KindRequest)
+
+	err := stack.Intercept.ForwardRequest(item.ID, &intercept.ForwardRequest{
+		Headers: httpmsg.Headers{{Name: "Host", Value: "typed.test"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := <-done; got != "typed.test" {
+		t.Errorf("the target saw host %q", got)
+	}
+}

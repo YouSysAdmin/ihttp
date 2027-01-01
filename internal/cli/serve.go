@@ -323,7 +323,7 @@ func runServe(ctx context.Context, o serveOptions) error {
 		Intercept:  interceptor,
 		Sender:     sending,
 		Automation: automating,
-		Transfer:   transfer.NewService(db, projects, log.With("svc", "transfer")),
+		Transfer:   transfer.NewService(db, projects, logStore, log.With("svc", "transfer")),
 		Schemas:    protoschema.NewService(protoschema.NewStore(db), projects),
 		CA:         ca,
 		Bus:        bus,
@@ -433,7 +433,7 @@ func runServe(ctx context.Context, o serveOptions) error {
 	defer cancel()
 
 	// The console first: it holds the event streams, which end the
-	// moment their context does. The proxy may have tunnels open that
+	// moment it starts to shut down. The proxy may have tunnels open that
 	// only close when the client hangs up, and Shutdown waits on them.
 	if err := consoleSrv.Shutdown(shutdownCtx); err != nil {
 		log.Warn("console shutdown", "err", err)

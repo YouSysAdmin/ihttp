@@ -197,3 +197,18 @@ func TestOpcodeNames(t *testing.T) {
 		}
 	}
 }
+
+// A relay passes a frame it does not understand on, so what was read of
+// it has to come back.
+func TestAProtocolErrorKeepsTheBytesRead(t *testing.T) {
+	for _, frame := range [][]byte{
+		{0x83, 0x00},
+		{0x89, 0x7e, 0x00, 0x7e},
+		{0x82, 0x7f, 0x80, 0, 0, 0, 0, 0, 0, 0},
+	} {
+		h, err := ReadHeader(bufio.NewReader(bytes.NewReader(frame)))
+		if !errors.Is(err, ErrProtocol) || !bytes.Equal(h.Raw, frame) {
+			t.Errorf("%x: raw %x, %v", frame, h.Raw, err)
+		}
+	}
+}

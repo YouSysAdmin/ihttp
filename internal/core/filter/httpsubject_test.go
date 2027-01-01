@@ -464,3 +464,23 @@ func TestHelpNamesOnlyRealFields(t *testing.T) {
 }
 
 func filterHelpForTest() string { return Help }
+
+// A key is lower-cased on its way to a subject and a parameter's name is
+// not, so the lookup has to ignore case.
+func TestParameterNamesIgnoreCase(t *testing.T) {
+	s := exchange()
+	s.Req.URL, _ = url.Parse("https://api.example.com/?userId=7&Page=1&page=2")
+	s.Req.Body = []byte("firstName=Ann")
+
+	for query, want := range map[string]bool{
+		`req.query.userId = 7`:      true,
+		`req.query.USERID exists`:   true,
+		`req.query.page = 2`:        true,
+		`req.query.nope exists`:     false,
+		`req.form.firstName = Ann`:  true,
+		`req.form.firstName exists`: true,
+		`req.form.lastName exists`:  false,
+	} {
+		assertMatch(t, s, query, want)
+	}
+}

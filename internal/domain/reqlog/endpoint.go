@@ -559,6 +559,11 @@ func (h Handler) ImportHAR(w http.ResponseWriter, r *http.Request) error {
 }
 
 func mapErr(err error) error {
+	// First: a file cut off at the limit also reads as a malformed one.
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return response.PayloadTooLarge("the file is larger than the import allows")
+	}
+
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return response.NotFound("request log entry not found")
@@ -574,10 +579,6 @@ func mapErr(err error) error {
 		return response.BadRequest(err.Error())
 	case errors.Is(err, ErrBadRanking):
 		return response.BadRequest(strings.TrimPrefix(err.Error(), ErrBadRanking.Error()+": "))
-	}
-
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return response.PayloadTooLarge("the file is larger than the import allows")
 	}
 
 	return err

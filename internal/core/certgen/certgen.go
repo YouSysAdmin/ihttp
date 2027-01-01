@@ -47,6 +47,9 @@ const (
 // costs one signature, so a wrong eviction is cheap and a leak is not.
 const MaxCachedLeaves = 1000
 
+// maxCommonName is the upper bound RFC 5280 puts on a common name.
+const maxCommonName = 64
+
 // Authority issues leaf certificates under one root. Safe for
 // concurrent use.
 type Authority struct {
@@ -229,6 +232,12 @@ func (a *Authority) mint(host string) (*tls.Certificate, error) {
 		BasicConstraintsValid: true,
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(leafValidity),
+	}
+
+	// A common name is at most 64 characters, and a client that checks
+	// refuses a longer one. The name that counts is the SAN below.
+	if len(host) > maxCommonName {
+		tmpl.Subject.CommonName = ""
 	}
 
 	if ip := net.ParseIP(host); ip != nil {

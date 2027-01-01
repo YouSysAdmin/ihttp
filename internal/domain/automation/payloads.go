@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -266,17 +267,18 @@ func numberCount(p automation.Payload) (int, error) {
 		return 0, fmt.Errorf("to is above from but the step is negative")
 	}
 
-	span := p.To - p.From
-	if span < 0 {
-		span = -span
+	// Unsigned, since the distance between two ints may not fit in one,
+	// and the wrapped difference is the right one there.
+	span, abs := uint64(p.To)-uint64(p.From), uint64(step)
+	if step < 0 {
+		span, abs = -span, -abs
 	}
 
-	abs := step
-	if abs < 0 {
-		abs = -abs
+	if span/abs >= math.MaxInt {
+		return math.MaxInt, nil
 	}
 
-	return span/abs + 1, nil
+	return int(span/abs) + 1, nil
 }
 
 func expandRandom(p automation.Payload) ([]Row, error) {

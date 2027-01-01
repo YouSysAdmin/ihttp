@@ -7,7 +7,9 @@ import (
 	"compress/zlib"
 	"encoding/json/v2"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -208,5 +210,33 @@ func TestLookupCanonicalisesWhatToHTTPKeepsVerbatim(t *testing.T) {
 	// Headers.Get has always folded case and still must.
 	if got := hs.Get("CONTENT-TYPE"); got != "image/png" {
 		t.Errorf("Headers.Get = %q", got)
+	}
+}
+
+func TestApplyPutsHeadersWhereNetHTTPReadsThem(t *testing.T) {
+	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	Headers{
+		{Name: ":authority", Value: "x"},
+		{Name: "host", Value: "shop.test"},
+		{Name: "content-length", Value: "99"},
+		{Name: "x-Odd", Value: "1"},
+	}.Apply(req)
+
+	if req.Host != "shop.test" {
+		t.Errorf("host %q", req.Host)
+	}
+
+	if len(req.Header) != 1 || !slices.Contains(slices.Collect(maps.Keys(req.Header)), "x-Odd") {
+		t.Errorf("headers %v", req.Header)
+	}
+}
+
+func TestReplaceWithNothingIsNoBody(t *testing.T) {
+	if Replace(nil) != http.NoBody || Replace(Body{}) != http.NoBody {
+		t.Error("an empty body is not http.NoBody")
 	}
 }

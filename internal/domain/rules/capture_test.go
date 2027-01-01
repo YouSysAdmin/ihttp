@@ -308,3 +308,61 @@ func TestCaptureIsValidatedOnSave(t *testing.T) {
 		}
 	}
 }
+
+// In a replacement a dollar means a group. One inside a captured value
+// does not, and a name nobody knows is left as written there too.
+func TestCapturedValueIsLiteralInAReplacement(t *testing.T) {
+	stack := testutil.New(t)
+	stack.OpenProject(t, "literal")
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/signin" {
+			w.Header().Set("X-Token", "pa$1ss$word")
+
+			return
+		}
+
+		body, _ := io.ReadAll(r.Body)
+		_, _ = w.Write(body)
+	}))
+	defer target.Close()
+
+	setRules(t,
+		stack,
+		project.Rule{
+			Name:   "capture",
+			URL:    "/signin$",
+			Action: project.RuleAction{Type: project.ActionCapture, From: "res.header.x-token", Name: "token"},
+		},
+		project.Rule{
+			Name: "replace",
+			URL:  "/api$",
+			Action: project.RuleAction{
+				Type: project.ActionReplaceRequestBody,
+				Replacements: []project.Replacement{
+					{Pattern: `key=(\w+)`, Replace: "key=$1 token=${token} other=${unknown}"},
+					{Pattern: `n=(?P<num>\d+)`, Replace: "m=${num}"},
+				},
+			},
+		},
+	)
+
+	res, err := stack.Client().Get(target.URL + "/signin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = res.Body.Close()
+
+	res, err = stack.Client().Post(target.URL+"/api", "text/plain", strings.NewReader("key=abc n=5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+
+	if got := string(body); got != "key=abc token=pa$1ss$word other=${unknown} m=5" {
+		t.Fatalf("the upstream got %q", got)
+	}
+}

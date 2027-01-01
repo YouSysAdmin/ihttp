@@ -14,7 +14,7 @@ import (
 //
 // A heartbeat comment every 20 seconds keeps an idle stream from being
 // cut by a proxy or the browser's own idle timer.
-func eventStream(d Deps) http.Handler {
+func eventStream(d Deps, closing <-chan struct{}) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
@@ -31,18 +31,22 @@ func eventStream(d Deps) http.Handler {
 		d.Logger.Debug("event stream opened", "client", r.RemoteAddr)
 		defer d.Logger.Debug("event stream closed", "client", r.RemoteAddr)
 
+		// Before hello, so nothing published between the two is missed.
+		events := d.Bus.Subscribe(r.Context())
+
 		// The first event tells the tab which project is open, so a
 		// stream that reconnects after the process restarted resyncs.
 		writeEvent(w, "hello", map[string]string{"active_project_id": d.Projects.ActiveID()})
 		flusher.Flush()
 
-		events := d.Bus.Subscribe(r.Context())
 		heartbeat := time.NewTicker(20 * time.Second)
 		defer heartbeat.Stop()
 
 		for {
 			select {
 			case <-r.Context().Done():
+				return
+			case <-closing:
 				return
 			case <-heartbeat.C:
 				_, _ = fmt.Fprint(w, ": ping\n\n")

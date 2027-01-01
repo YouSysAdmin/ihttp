@@ -172,13 +172,14 @@ func (p *Proxy) dialTunnelUpstream(r *http.Request) (net.Conn, error) {
 		conn = tlsConn
 	}
 
-	if err := connectThrough(conn, r.Host, via); err != nil {
+	tunnel, err := connectThrough(conn, r.Host, via)
+	if err != nil {
 		_ = conn.Close()
 
 		return nil, err
 	}
 
-	return conn, nil
+	return tunnel, nil
 }
 
 // tunnelProxyFor asks the configured proxy function about this target,
@@ -194,6 +195,11 @@ func (p *Proxy) tunnelProxyFor(r *http.Request) (*url.URL, error) {
 		host = h
 	}
 
+	// An IPv6 address in a URL stands in brackets.
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
+	}
+
 	probe := &http.Request{
 		Method: http.MethodGet,
 		URL:    &url.URL{Scheme: "https", Host: host},
@@ -203,8 +209,14 @@ func (p *Proxy) tunnelProxyFor(r *http.Request) (*url.URL, error) {
 	return p.upstreamProxy(probe.WithContext(r.Context()))
 }
 
-// connectThrough asks an upstream HTTP proxy to open a tunnel to target.
-func connectThrough(conn net.Conn, target string, via *url.URL) error {
+// connectThrough asks an upstream HTTP proxy to open a tunnel to target
+// and returns the connection to speak to target over. The proxy has as
+// long to answer as it had to be dialled.
+func connectThrough(conn net.Conn, target string, via *url.URL) (net.Conn, error) {
+	if err := conn.SetDeadline(time.Now().Add(tunnelDialTimeout)); err != nil {
+		return nil, fmt.Errorf("upstream proxy: %w", err)
+	}
+
 	req := &http.Request{
 		Method: http.MethodConnect,
 		URL:    &url.URL{Opaque: target},
@@ -219,23 +231,31 @@ func connectThrough(conn net.Conn, target string, via *url.URL) error {
 	}
 
 	if err := req.Write(conn); err != nil {
-		return fmt.Errorf("upstream proxy: write CONNECT: %w", err)
+		return nil, fmt.Errorf("upstream proxy: write CONNECT: %w", err)
 	}
+
+	br := bufio.NewReader(conn)
 
 	// The body of a 2xx answer IS the tunnel, so it is never closed -
 	// see the check below.
-	res, err := http.ReadResponse(bufio.NewReader(conn), req) //nolint:bodyclose // See above.
+	res, err := http.ReadResponse(br, req) //nolint:bodyclose // See above.
 	if err != nil {
-		return fmt.Errorf("upstream proxy: read CONNECT answer: %w", err)
+		return nil, fmt.Errorf("upstream proxy: read CONNECT answer: %w", err)
 	}
 
 	// The body of a 2xx CONNECT answer is the tunnel, so it is never
 	// read or closed here.
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("upstream proxy refused the tunnel to %s: %s", target, res.Status)
+		return nil, fmt.Errorf("upstream proxy refused the tunnel to %s: %s", target, res.Status)
 	}
 
-	return nil
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		return nil, fmt.Errorf("upstream proxy: %w", err)
+	}
+
+	// A target that speaks first may have its bytes in the same packet as
+	// the answer, and then they are in the reader already.
+	return &bufferedConn{Conn: conn, r: br}, nil
 }
 
 // tunnel relays a CONNECT the project asked not to decrypt. The

@@ -84,11 +84,12 @@ type Header struct {
 
 // ReadHeader reads one frame header, leaving the payload in r. A reserved
 // opcode, a fragmented or oversized control frame, or a 64-bit length with
-// its top bit set is ErrProtocol.
-func ReadHeader(r *bufio.Reader) (Header, error) {
-	var h Header
-
+// its top bit set is ErrProtocol, and Raw then holds what was taken off
+// r, so a relay can still pass it on.
+func ReadHeader(r *bufio.Reader) (h Header, err error) {
 	raw := make([]byte, 2, 14)
+	defer func() { h.Raw = raw }()
+
 	if _, err := io.ReadFull(r, raw); err != nil {
 		return h, err
 	}
@@ -146,8 +147,6 @@ func ReadHeader(r *bufio.Reader) (Header, error) {
 	if h.Opcode.IsControl() && (!h.Fin || h.Length > MaxControlPayload) {
 		return h, fmt.Errorf("%w: control frame fragmented or over %d bytes", ErrProtocol, MaxControlPayload)
 	}
-
-	h.Raw = raw
 
 	return h, nil
 }

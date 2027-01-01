@@ -370,3 +370,22 @@ func TestRedactor(t *testing.T) {
 		t.Errorf("the mask was percent-encoded: %q", got)
 	}
 }
+
+// A captured body is bytes off the wire. One that is not UTF-8 is an
+// answer with a replacement character in it, not the end of the session.
+func TestInvalidUTF8DoesNotEndTheSession(t *testing.T) {
+	latin := mcp.Tool{
+		Name:        "latin",
+		InputSchema: jsontext.Value(`{"type":"object"}`),
+		Call:        func(context.Context, jsontext.Value) (string, error) { return "caf\xe9", nil },
+	}
+
+	answers := session(t, []mcp.Tool{latin},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"latin"}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"ping"}`,
+	)
+
+	if len(answers) != 2 {
+		t.Fatalf("%d answers", len(answers))
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
 )
 
 // Shell names `ihttp env --shell` takes. `env` is not a shell: it prints
@@ -53,7 +55,7 @@ func newEnvCmd() *cobra.Command {
 		Short: "Print the proxy environment for a shell to evaluate",
 		Long: `Print the environment variables that make a runtime use the proxy.
 
-The command only prints; the shell applies it:
+The command only prints, the shell applies it:
 
   eval "$(ihttp env)"                 sh, bash, zsh
   ihttp env --shell fish | source     fish
@@ -73,7 +75,7 @@ debugged, and only the console's own address is left out. A client that
 ignores the port in no_proxy - curl does - sends its console requests
 through the proxy too, where they work and are logged as noise.
 
-Routing is all this prepares; a runtime still decides for itself:
+Routing is all this prepares. A runtime still decides for itself:
 
   - Python's urllib and requests follow the variables, but verify against
     their own CA bundle, so HTTPS needs --replace-ca-bundle or the CA
@@ -316,7 +318,7 @@ func line(shell string, v envVar, unset bool) string {
 	case shellFish:
 		return fmt.Sprintf("set -gx %s %s\n", v.name, quotePOSIX(v.value))
 	case shellPowerShell:
-		return fmt.Sprintf("$env:%s = %s\n", v.name, quotePowerShell(v.value))
+		return fmt.Sprintf("$env:%s = %s\n", v.name, httpmsg.PSQuote(v.value))
 	case shellCmd:
 		// cmd has no quoting worth the name: the value goes as it is.
 		return fmt.Sprintf("set %s=%s\n", v.name, v.value)
@@ -331,11 +333,6 @@ func line(shell string, v envVar, unset bool) string {
 // around any quote of its own.
 func quotePOSIX(v string) string {
 	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
-}
-
-// quotePowerShell single-quotes a value, doubling any quote of its own.
-func quotePowerShell(v string) string {
-	return "'" + strings.ReplaceAll(v, "'", "''") + "'"
 }
 
 // guessShell reads $SHELL, since that is what the person is typing into.

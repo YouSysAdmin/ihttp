@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yousysadmin/ihttp/internal/core/filter"
 	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
@@ -270,6 +271,7 @@ func logGetTool(c *Client, r Redactor) Tool {
 
 			if e.Response == nil {
 				b.WriteString("\nNo response yet.\n")
+				b.WriteString(r.Note())
 
 				return b.String(), nil
 			}
@@ -582,7 +584,6 @@ func senderSendTool(c *Client, r Redactor) Tool {
 						URL     string          `json:"url"`
 						Proto   string          `json:"proto"`
 						Headers httpmsg.Headers `json:"headers"`
-						Body    httpmsg.Body    `json:"body"`
 					} `json:"request"`
 				}
 
@@ -598,10 +599,11 @@ func senderSendTool(c *Client, r Redactor) Tool {
 					"headers": current.Request.Headers,
 				}
 
+				// Left out, the stored bytes are kept. Sent back they would
+				// have been through a JSON string, which a binary body does
+				// not survive.
 				if in.Body != "" {
 					edit["body"] = in.Body
-				} else {
-					edit["body"] = current.Request.Body
 				}
 
 				if err := c.post(ctx, "/sender/requests", edit, nil); err != nil {
@@ -701,7 +703,12 @@ func answerIntercept(ctx context.Context, c *Client, args jsontext.Value, verb s
 		return "", err
 	}
 
-	return fmt.Sprintf("The held %s was %sed.", in.Kind, verb), nil
+	done := "forwarded"
+	if verb == "drop" {
+		done = "dropped"
+	}
+
+	return fmt.Sprintf("The held %s was %s.", in.Kind, done), nil
 }
 
 // ---------- shared formatting ----------
@@ -738,7 +745,13 @@ func writeBody(b *strings.Builder, label string, body httpmsg.Body, binary, trun
 	cut := len(text) > bodyInline
 
 	if cut {
-		text = text[:bodyInline]
+		// Not in the middle of a character.
+		end := bodyInline
+		for end > 0 && !utf8.RuneStart(text[end]) {
+			end--
+		}
+
+		text = text[:end]
 	}
 
 	fmt.Fprintf(b, "%s (%d bytes):\n%s\n", label, len(body), text)

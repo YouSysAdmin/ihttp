@@ -2,11 +2,12 @@
 // the live event stream, and the embedded single-page console at /.
 //
 // A separate listener from the proxy on purpose: two ports are two
-// unambiguous roles, and the console is never reachable through the
-// proxy.
+// unambiguous roles. The proxy does not refuse the console's address, so
+// a client that proxies everything still reaches it.
 package server
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -87,15 +88,33 @@ func New(addr string, d Deps) *http.Server {
 		d.Logger = slog.Default()
 	}
 
-	mux := http.NewServeMux()
-	registerRoutes(mux, d)
+	// Shutdown waits for open requests and does not cancel them, and an
+	// event stream is a request that never ends by itself.
+	closing, stop := context.WithCancel(context.Background())
 
-	return &http.Server{
+	mux := http.NewServeMux()
+	registerRoutes(mux, d, closing.Done())
+
+	// There is no sign-in, so a page of another site open in the same
+	// browser could otherwise change things here with a plain form. A
+	// client that is not a browser sends no Origin and is not affected.
+	guard := http.NewCrossOriginProtection()
+	guard.SetDenyHandler(http.HandlerFunc(crossOrigin))
+
+	srv := &http.Server{
 		Addr:              addr,
-		Handler:           accessLog(d.Logger, mux),
+		Handler:           accessLog(d.Logger, guard.Handler(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(d.Logger.Handler(), slog.LevelWarn),
 	}
+	srv.RegisterOnShutdown(stop)
+
+	return srv
+}
+
+// crossOrigin answers a change asked for by another site's page.
+func crossOrigin(w http.ResponseWriter, r *http.Request) {
+	response.Fail(w, http.StatusForbidden, "cross-origin request refused")
 }
 
 // accessLog writes one debug line per request. Debug, because the

@@ -3,6 +3,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
 )
 
 func TestEnvVarsCoverBothCasesAndLeaveTrustAlone(t *testing.T) {
@@ -150,7 +152,7 @@ func TestQuotingSurvivesAQuote(t *testing.T) {
 		t.Errorf("quotePOSIX = %s", got)
 	}
 
-	if got := quotePowerShell("it's"); got != "'it''s'" {
+	if got := httpmsg.PSQuote("it's"); got != "'it''s'" {
 		t.Errorf("quotePowerShell = %s", got)
 	}
 }

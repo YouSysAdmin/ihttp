@@ -158,3 +158,37 @@ func TestUnusualMethod(t *testing.T) {
 		t.Errorf("go: %s", got)
 	}
 }
+
+// An imported file may carry any string as its method, and a snippet is
+// pasted into a shell.
+func TestAMethodCannotRunACommand(t *testing.T) {
+	t.Parallel()
+
+	in := httpmsg.SnippetInput{Method: "X; touch /tmp/p #", URL: "https://api.example.com/"}
+
+	for name, got := range map[string]string{
+		"curl":       httpmsg.Curl(in),
+		"httpie":     httpmsg.HTTPie(in),
+		"powershell": httpmsg.PowerShell(in),
+	} {
+		if !strings.Contains(got, "'X; TOUCH /TMP/P #'") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+func TestCurlLeavesBracketsAlone(t *testing.T) {
+	t.Parallel()
+
+	if got := httpmsg.Curl(httpmsg.SnippetInput{Method: "GET", URL: "https://x.test/?ids[]=1"}); !strings.Contains(got, "--globoff") {
+		t.Errorf("curl: %s", got)
+	}
+}
+
+func TestPowerShellQuotesEveryQuoteItReads(t *testing.T) {
+	t.Parallel()
+
+	if got := httpmsg.PSQuote("a'b\u2019c"); got != "'a''b\u2019\u2019c'" {
+		t.Errorf("quoted as %s", got)
+	}
+}

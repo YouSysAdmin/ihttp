@@ -3,7 +3,6 @@ package automation
 import (
 	"context"
 	"fmt"
-	"github.com/yousysadmin/ihttp/internal/domain/sender"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,6 +22,7 @@ import (
 	"github.com/yousysadmin/ihttp/internal/core/ids"
 	"github.com/yousysadmin/ihttp/internal/domain/project"
 	"github.com/yousysadmin/ihttp/internal/domain/reqlog"
+	"github.com/yousysadmin/ihttp/internal/domain/sender"
 	"github.com/yousysadmin/ihttp/internal/models/automation"
 	reqlogmodels "github.com/yousysadmin/ihttp/internal/models/reqlog"
 	"github.com/yousysadmin/ihttp/pkg"
@@ -112,7 +112,7 @@ func NewService(store *Store, projects *project.Service, logs *reqlog.Service, b
 	h2 := hostmap.WrapTransport(opts.ClientCerts.Wrap(h2t), opts.HostOverrides)
 	h1 := hostmap.WrapTransport(opts.ClientCerts.Wrap(h1t), opts.HostOverrides)
 
-	return &Service{
+	s := &Service{
 		store:      store,
 		projects:   projects,
 		logs:       logs,
@@ -125,6 +125,45 @@ func NewService(store *Store, projects *project.Service, logs *reqlog.Service, b
 		timeout:    opts.Timeout,
 		maxBody:    opts.MaxBody,
 		running:    map[string]*run{},
+	}
+
+	projects.Watch(s.onProjectChange)
+
+	return s
+}
+
+// onProjectChange settles what an earlier process left behind in the
+// project being opened.
+func (s *Service) onProjectChange(prev, next *project.Active) {
+	if next == nil || (prev != nil && prev.Project.ID == next.Project.ID) {
+		return
+	}
+
+	s.settleInterrupted(context.Background(), next.Project.ID)
+}
+
+// settleInterrupted marks as stopped every job the store calls running
+// and this process is not running: the process that was went away in the
+// middle of it, or the project was exported while it ran. Left alone such
+// a job could be neither stopped, saved nor started from the console.
+func (s *Service) settleInterrupted(ctx context.Context, projectID string) {
+	// Taken before the jobs are read, so a run that ends in between is
+	// not mistaken for one that never will.
+	live := s.runningIn(projectID)
+
+	jobs, err := s.store.ListJobs(ctx, projectID)
+	if err != nil {
+		s.log.Warn("automation: interrupted jobs not settled", "project", projectID, "err", err)
+
+		return
+	}
+
+	for _, j := range jobs {
+		if j.Status != automation.StatusRunning || slices.Contains(live, j.ID) || s.isRunning(j.ID) {
+			continue
+		}
+
+		s.persist(j, j.Completed, automation.StatusStopped, "interrupted: ihttp exited during the run")
 	}
 }
 
@@ -209,7 +248,7 @@ func (s *Service) Save(ctx context.Context, in SaveJob) (automation.Job, error) 
 		UpdatedAt:   now,
 		Name:        in.Name,
 		Method:      in.method(),
-		URL:         in.URL,
+		URL:         strings.TrimSpace(in.URL),
 		Proto:       in.proto(),
 		Headers:     in.headers(),
 		Placeholder: in.placeholder(),
@@ -529,11 +568,10 @@ func (s *Service) sendOne(ctx context.Context, job automation.Job, tokens *regex
 		return r
 	}
 
-	req.Header = h.ToHTTP()
-	req.Header.Del("Content-Length")
+	h.Apply(req)
 	req.ContentLength = int64(len(body))
 
-	if req.Header.Get("User-Agent") == "" {
+	if h.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", pkg.AppName+"/"+pkg.Version)
 	}
 

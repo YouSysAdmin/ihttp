@@ -297,7 +297,7 @@ func (s *Service) subjectOf(req *http.Request) filter.Subject {
 var _ proxy.Hook = (*Service)(nil)
 
 func rewriteURL(req *http.Request, c Compiled, expand expander) error {
-	next := c.pattern.ReplaceAllString(req.URL.String(), expand(c.Rule.Action.Replace))
+	next := c.pattern.ReplaceAllString(req.URL.String(), template(c.pattern, c.Rule.Action.Replace, expand))
 
 	u, err := url.Parse(next)
 	if err != nil || u.Scheme == "" || u.Host == "" {
@@ -394,8 +394,14 @@ func setStatus(res *http.Response, code int) {
 }
 
 // replaceBody edits the buffered response body. A body too large to be
-// buffered is on its way to the client already and is left alone.
+// buffered is on its way to the client already and is left alone. So is
+// the answer to a HEAD, which has none and whose Content-Length is the
+// length a GET would have.
 func replaceBody(res *http.Response, c Compiled, expand expander) error {
+	if res.Request.Method == http.MethodHead {
+		return nil
+	}
+
 	if ex := proxy.ExchangeFromContext(res.Request.Context()); ex != nil && ex.ResponseBodyTruncated {
 		return fmt.Errorf("body larger than the buffer, not replaced")
 	}
@@ -543,6 +549,6 @@ func allowCORS(res *http.Response) {
 
 	if origin != "*" {
 		res.Header.Set("Access-Control-Allow-Credentials", "true")
-		res.Header.Set("Vary", "Origin")
+		res.Header.Add("Vary", "Origin")
 	}
 }

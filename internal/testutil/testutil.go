@@ -133,6 +133,7 @@ func New(t *testing.T, opts ...Option) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = db.Close() })
 
 	caCert, caKey, err := certgen.MintCA("ihttp test CA", "ihttp")
@@ -219,7 +220,7 @@ func New(t *testing.T, opts ...Option) *Stack {
 		automating.CloseIdleConnections()
 	})
 
-	transferring := transfer.NewService(db, projects, log)
+	transferring := transfer.NewService(db, projects, logStore, log)
 	schemas := protoschema.NewService(protoschema.NewStore(db), projects)
 	settings := instance.NewService(instance.NewStore(db), log)
 

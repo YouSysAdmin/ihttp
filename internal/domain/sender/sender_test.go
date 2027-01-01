@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
@@ -89,4 +90,40 @@ func isSendError(err error) bool {
 	_, ok := errors.AsType[*sender.SendError](err)
 
 	return ok
+}
+
+func TestSendingWhatIsNotThere(t *testing.T) {
+	stack := testutil.New(t)
+	stack.OpenProject(t, "s")
+
+	if _, err := stack.Sender.Send(t.Context(), "no-such-request"); !errors.Is(err, sender.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestHostHeaderReachesTheTarget(t *testing.T) {
+	stack := testutil.New(t)
+	stack.OpenProject(t, "s")
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.Host+" "+strings.Join(r.Header.Values("User-Agent"), "+"))
+	}))
+	defer target.Close()
+
+	r, err := stack.Sender.Save(t.Context(), sender.SaveRequest{
+		URL:     " " + target.URL + "/ ",
+		Headers: httpmsg.Headers{{Name: "host", Value: "shop.test"}, {Name: "user-agent", Value: "mine"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sent, err := stack.Sender.Send(t.Context(), r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := string(sent.Response.Body); got != "shop.test mine" {
+		t.Fatalf("the target saw %q", got)
+	}
 }

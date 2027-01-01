@@ -339,6 +339,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// forwarding are the headers httputil.ReverseProxy removes before a
+// Rewrite.
+var forwarding = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"}
+
 // rewrite is the reverse proxy's director. The request arrived in
 // absolute form (or was reconstructed by the tunnel), so the outbound
 // URL is the inbound one and no host is rewritten.
@@ -346,10 +350,14 @@ func rewrite(pr *httputil.ProxyRequest) {
 	pr.Out.URL = pr.In.URL
 	pr.Out.Host = pr.In.Host
 
-	// Forwarding headers would announce the proxy to the target.
-	pr.Out.Header.Del("X-Forwarded-For")
-	pr.Out.Header.Del("X-Forwarded-Host")
-	pr.Out.Header.Del("X-Forwarded-Proto")
+	// The reverse proxy takes the forwarding headers off. None is added,
+	// which would announce this proxy to the target, but the ones the
+	// client sent are part of its request and go back on.
+	for _, name := range forwarding {
+		if v, ok := pr.In.Header[name]; ok {
+			pr.Out.Header[name] = v
+		}
+	}
 
 	narrowAcceptEncoding(pr.Out.Header)
 }

@@ -3,17 +3,20 @@ package reqlog_test
 import (
 	"bytes"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/yousysadmin/ihttp/internal/core/ids"
 	domainproject "github.com/yousysadmin/ihttp/internal/domain/project"
 	"github.com/yousysadmin/ihttp/internal/domain/reqlog"
 	"github.com/yousysadmin/ihttp/internal/models/project"
@@ -320,4 +323,74 @@ func TestSweepRemovesOrphanedBodies(t *testing.T) {
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Errorf("the orphan is still there: %v", err)
 	}
+}
+
+// Entries leave while others are being read. A reader sees an entry whole
+// or not at all, never an error about a file that has just gone.
+func TestReadingWhileBodiesAreDeleted(t *testing.T) {
+	stack := testutil.New(t, testutil.WithBodyBlobs(16))
+	stack.OpenProject(t, "race")
+	p := stack.Projects.Active().Project
+	ctx := t.Context()
+	body := []byte(strings.Repeat("x", 64))
+
+	var all []string
+
+	for range 150 {
+		e := reqlogmodels.Entry{ID: ids.New(), ProjectID: p.ID, CreatedAt: time.Now(), Method: "GET", URL: "http://x.test/", Body: body}
+		if err := stack.LogStore.Put(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+
+		all = append(all, e.ID)
+	}
+
+	var wg sync.WaitGroup
+
+	done := make(chan struct{})
+
+	wg.Go(func() {
+		defer close(done)
+
+		for _, id := range all {
+			if err := stack.LogStore.Delete(ctx, p.ID, id); err != nil {
+				t.Errorf("delete: %v", err)
+			}
+		}
+	})
+
+	for _, read := range []func() error{
+		func() error {
+			_, _, err := stack.ReqLogs.List(ctx, reqlog.ListParams{Limit: 200})
+
+			return err
+		},
+		func() error {
+			return stack.LogStore.Each(ctx, p.ID, func(e reqlogmodels.Entry) error {
+				if len(e.Body) != len(body) {
+					return fmt.Errorf("entry %s came with %d bytes", e.ID, len(e.Body))
+				}
+
+				return nil
+			})
+		},
+	} {
+		wg.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+
+				if err := read(); err != nil {
+					t.Errorf("read: %v", err)
+
+					return
+				}
+			}
+		})
+	}
+
+	wg.Wait()
 }

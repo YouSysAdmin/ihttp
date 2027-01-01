@@ -99,6 +99,7 @@ func (r *wsRelay) run(client, server io.ReadWriteCloser) (code int, reason strin
 	if !r.closeSeen {
 		code = wsframe.NoStatus
 	}
+
 	r.mu.Unlock()
 
 	for _, e := range errs {
@@ -130,7 +131,10 @@ func (r *wsRelay) pump(dir WSDirection, src io.Reader, dst io.Writer) error {
 		if err != nil {
 			if errors.Is(err, wsframe.ErrProtocol) {
 				r.p.log.Debug("proxy: websocket frame not understood, relaying bytes", "err", err)
-				_, _ = io.Copy(dst, br)
+
+				if _, werr := dst.Write(h.Raw); werr == nil {
+					_, _ = io.Copy(dst, br)
+				}
 			}
 
 			return err

@@ -16,6 +16,7 @@ import (
 	"github.com/yousysadmin/ihttp/internal/core/filter"
 	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
 	"github.com/yousysadmin/ihttp/internal/domain/project"
+	projectmodels "github.com/yousysadmin/ihttp/internal/models/project"
 	"github.com/yousysadmin/ihttp/internal/proxy"
 )
 
@@ -146,6 +147,13 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 		s.bus.Emit("intercept.done", map[string]string{"id": ex.ID, "kind": "request"})
 	}()
 
+	// Asked again now that the request is in the queue. A switch-off that
+	// came between the first look and here has released what was waiting
+	// then, and nothing would release this one.
+	if !s.stillHolds(active, func(i projectmodels.InterceptSettings) bool { return i.RequestsEnabled }) {
+		return req, nil
+	}
+
 	select {
 	case mod := <-p.answer:
 		if mod == nil {
@@ -177,7 +185,9 @@ func (s *Service) Response(res *http.Response) error {
 	}
 
 	enabled := active.Project.Settings.Intercept.ResponsesEnabled
-	if want, ok := ctx.Value(responseKey{}).(bool); ok {
+
+	want, asked := ctx.Value(responseKey{}).(bool)
+	if asked {
 		enabled = want
 	}
 
@@ -227,6 +237,12 @@ func (s *Service) Response(res *http.Response) error {
 		s.bus.Emit("intercept.done", map[string]string{"id": ex.ID, "kind": "response"})
 	}()
 
+	// Asked again for the same reason as in Request. One the console
+	// asked to see is held whatever the setting says.
+	if !s.stillHolds(active, func(i projectmodels.InterceptSettings) bool { return asked || i.ResponsesEnabled }) {
+		return nil
+	}
+
 	select {
 	case mod := <-p.answer:
 		if mod == nil {
@@ -250,6 +266,14 @@ func (s *Service) Response(res *http.Response) error {
 }
 
 var _ proxy.Hook = (*Service)(nil)
+
+// stillHolds reports whether the project an exchange was queued under is
+// still the open one and still wants it held.
+func (s *Service) stillHolds(queued *project.Active, wants func(projectmodels.InterceptSettings) bool) bool {
+	now := s.projects.Active()
+
+	return now != nil && now.Project.ID == queued.Project.ID && wants(now.Project.Settings.Intercept)
+}
 
 // Items lists what is waiting, oldest first. The items are the
 // snapshots taken at capture, so listing never touches a message the
@@ -478,7 +502,7 @@ func (in ForwardRequest) apply(orig *http.Request) (*http.Request, error) {
 
 	req, err := http.NewRequestWithContext(orig.Context(), method, rawURL, httpmsg.Replace(body))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrBadForward, err)
+		return nil, fmt.Errorf("%w: %w", ErrBadForward, err)
 	}
 
 	if req.URL.Scheme == "" || req.URL.Host == "" {
@@ -486,14 +510,15 @@ func (in ForwardRequest) apply(orig *http.Request) (*http.Request, error) {
 	}
 
 	if in.Headers != nil {
-		req.Header = in.Headers.ToHTTP()
+		in.Headers.Apply(req)
 	} else {
 		req.Header = orig.Header.Clone()
+		req.Header.Del("Content-Length")
 	}
 
-	req.Header.Del("Content-Length")
 	req.ContentLength = int64(len(body))
-	req.Host = req.URL.Host
+	req.Proto, req.ProtoMajor, req.ProtoMinor = orig.Proto, orig.ProtoMajor, orig.ProtoMinor
+	req.Trailer = orig.Trailer
 
 	return req, nil
 }

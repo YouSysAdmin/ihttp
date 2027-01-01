@@ -165,6 +165,22 @@ func (s *Service) expand(text string) string {
 	})
 }
 
+// template expands text for use as a replacement of re, where a dollar
+// means a group. What ${name} became is not the operator's text, so a
+// dollar in it is escaped, and so is a name nobody knows, which the
+// regexp would otherwise replace with nothing. The operator's own $1 and
+// a ${name} that re has a group for are left to the regexp.
+func template(re *regexp.Regexp, text string, expand expander) string {
+	return placeholder.ReplaceAllStringFunc(text, func(match string) string {
+		value := expand(match)
+		if value == match && re.SubexpIndex(match[2:len(match)-1]) >= 0 {
+			return match
+		}
+
+		return strings.ReplaceAll(value, "$", "$$")
+	})
+}
+
 // builtin answers the values that need no capture: a fresh one per
 // request, which is what a nonce or a timestamp has to be.
 func builtin(name string) (string, bool) {

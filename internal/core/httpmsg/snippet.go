@@ -36,6 +36,11 @@ func Curl(in SnippetInput) string {
 
 	b.WriteString("curl " + shellQuote(in.URL))
 
+	// curl reads brackets and braces in a URL as a range to expand.
+	if strings.ContainsAny(in.URL, "[]{}") {
+		b.WriteString(" \\\n  --globoff")
+	}
+
 	if in.Proto == ProtoHTTP20 {
 		b.WriteString(" \\\n  --http2")
 	}
@@ -47,7 +52,7 @@ func Curl(in SnippetInput) string {
 	case method == http.MethodHead:
 		b.WriteString(" \\\n  -I")
 	case !implied:
-		b.WriteString(" \\\n  -X " + method)
+		b.WriteString(" \\\n  -X " + bareOr(method, shellQuote))
 	}
 
 	compressed := false
@@ -110,6 +115,7 @@ func Fetch(in SnippetInput) string {
 		for _, h := range headers {
 			b.WriteString("    " + jsQuote(h.Name) + ": " + jsQuote(h.Value) + ",\n")
 		}
+
 		b.WriteString("  },\n")
 	}
 
@@ -123,6 +129,19 @@ func Fetch(in SnippetInput) string {
 	b.WriteString("})")
 
 	return b.String()
+}
+
+// bareOr leaves a method made of letters as it is and quotes any other.
+// An imported file may name any string as its method, and the command is
+// there to be pasted into a shell.
+func bareOr(method string, quote func(string) string) string {
+	for _, r := range method {
+		if r < 'A' || r > 'Z' {
+			return quote(method)
+		}
+	}
+
+	return method
 }
 
 // shellQuote wraps s in single quotes, the only quoting a POSIX shell
@@ -191,7 +210,7 @@ func HTTPie(in SnippetInput) string {
 		b.WriteString("--ignore-stdin ")
 	}
 
-	b.WriteString(method + " " + shellQuote(in.URL))
+	b.WriteString(bareOr(method, shellQuote) + " " + shellQuote(in.URL))
 
 	for _, h := range in.Headers {
 		if strings.EqualFold(h.Name, "content-length") {
@@ -381,32 +400,32 @@ func PowerShell(in SnippetInput) string {
 		b.WriteString("$headers = @{\n")
 
 		for _, h := range headers {
-			b.WriteString("  " + psQuote(h.Name) + " = " + psQuote(h.Value) + "\n")
+			b.WriteString("  " + PSQuote(h.Name) + " = " + PSQuote(h.Value) + "\n")
 		}
 
 		b.WriteString("}\n\n")
 	}
 
-	b.WriteString("Invoke-RestMethod -Method " + method + " -Uri " + psQuote(in.URL))
+	b.WriteString("Invoke-RestMethod -Method " + bareOr(method, PSQuote) + " -Uri " + PSQuote(in.URL))
 
 	if len(headers) > 0 {
 		b.WriteString(" `\n  -Headers $headers")
 	}
 
 	if contentType != "" {
-		b.WriteString(" `\n  -ContentType " + psQuote(contentType))
+		b.WriteString(" `\n  -ContentType " + PSQuote(contentType))
 	}
 
 	if userAgent != "" {
-		b.WriteString(" `\n  -UserAgent " + psQuote(userAgent))
+		b.WriteString(" `\n  -UserAgent " + PSQuote(userAgent))
 	}
 
 	switch {
 	case binary:
 		b.WriteString(" `\n  -Body ([Convert]::FromBase64String(" +
-			psQuote(base64.StdEncoding.EncodeToString(in.Body)) + "))")
+			PSQuote(base64.StdEncoding.EncodeToString(in.Body)) + "))")
 	case hasBody:
-		b.WriteString(" `\n  -Body " + psQuote(string(in.Body)))
+		b.WriteString(" `\n  -Body " + PSQuote(string(in.Body)))
 	}
 
 	return b.String()
@@ -435,10 +454,21 @@ func goQuote(s string) string {
 	return quoteWith(s, '"')
 }
 
-// psQuote renders s as a PowerShell single-quoted string, where the
+// psQuotes doubles every character PowerShell ends a single-quoted
+// string on: the ASCII quote and the four typographic ones it takes for
+// the same thing.
+var psQuotes = strings.NewReplacer(
+	"'", "''",
+	"\u2018", "\u2018\u2018",
+	"\u2019", "\u2019\u2019",
+	"\u201a", "\u201a\u201a",
+	"\u201b", "\u201b\u201b",
+)
+
+// PSQuote renders s as a PowerShell single-quoted string, where the
 // only escape is a doubled quote and nothing else is interpreted.
-func psQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+func PSQuote(s string) string {
+	return "'" + psQuotes.Replace(s) + "'"
 }
 
 // quoteWith renders s as a double-quoted literal with C-style escapes,

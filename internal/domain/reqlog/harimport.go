@@ -98,7 +98,7 @@ func (s *Service) ImportHAR(ctx context.Context, r io.Reader) (int, error) {
 	for {
 		tok, err := dec.ReadToken()
 		if err != nil {
-			return n, fmt.Errorf("%w: %v", ErrBadHAR, err)
+			return n, fmt.Errorf("%w: %w", ErrBadHAR, err)
 		}
 
 		if tok.Kind() == '}' {
@@ -107,7 +107,7 @@ func (s *Service) ImportHAR(ctx context.Context, r io.Reader) (int, error) {
 
 		if tok.String() != "log" {
 			if err := dec.SkipValue(); err != nil {
-				return n, fmt.Errorf("%w: %v", ErrBadHAR, err)
+				return n, fmt.Errorf("%w: %w", ErrBadHAR, err)
 			}
 
 			continue
@@ -140,7 +140,7 @@ func (s *Service) readHARLog(ctx context.Context, dec *jsontext.Decoder, project
 	for {
 		tok, err := dec.ReadToken()
 		if err != nil {
-			return n, fmt.Errorf("%w: %v", ErrBadHAR, err)
+			return n, fmt.Errorf("%w: %w", ErrBadHAR, err)
 		}
 
 		if tok.Kind() == '}' {
@@ -149,7 +149,7 @@ func (s *Service) readHARLog(ctx context.Context, dec *jsontext.Decoder, project
 
 		if tok.String() != "entries" {
 			if err := dec.SkipValue(); err != nil {
-				return n, fmt.Errorf("%w: %v", ErrBadHAR, err)
+				return n, fmt.Errorf("%w: %w", ErrBadHAR, err)
 			}
 
 			continue
@@ -166,7 +166,7 @@ func (s *Service) readHARLog(ctx context.Context, dec *jsontext.Decoder, project
 
 			var in harInEntry
 			if err := json.UnmarshalDecode(dec, &in); err != nil {
-				return n, fmt.Errorf("%w: entry %d: %v", ErrBadHAR, n+1, err)
+				return n, fmt.Errorf("%w: entry %d: %w", ErrBadHAR, n+1, err)
 			}
 
 			entry := s.entryFromHAR(in, projectID)
@@ -178,7 +178,7 @@ func (s *Service) readHARLog(ctx context.Context, dec *jsontext.Decoder, project
 		}
 
 		if _, err := dec.ReadToken(); err != nil {
-			return n, fmt.Errorf("%w: %v", ErrBadHAR, err)
+			return n, fmt.Errorf("%w: %w", ErrBadHAR, err)
 		}
 	}
 }
@@ -304,7 +304,9 @@ func harBodyIn(text, encoding string) httpmsg.Body {
 	return httpmsg.Body(text)
 }
 
-// harHeadersIn keeps the file's order and its names as written.
+// harHeadersIn keeps the file's order and its names as written. An HTTP/2
+// pseudo-header, which browsers export with the rest, is left out: it is
+// the method, the URL or the status said twice.
 func harHeadersIn(in []harNV) httpmsg.Headers {
 	if len(in) == 0 {
 		return nil
@@ -312,7 +314,7 @@ func harHeadersIn(in []harNV) httpmsg.Headers {
 
 	out := make(httpmsg.Headers, 0, len(in))
 	for _, h := range in {
-		if h.Name == "" {
+		if h.Name == "" || strings.HasPrefix(h.Name, ":") {
 			continue
 		}
 

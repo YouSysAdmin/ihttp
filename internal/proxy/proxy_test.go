@@ -508,3 +508,41 @@ func TestOnlyTheProbeHostIsAnswered(t *testing.T) {
 		t.Errorf("a path that mentions the probe host was answered locally: %d %q", res.StatusCode, body)
 	}
 }
+
+// The proxy adds no forwarding header, and one the client sent is part of
+// its request.
+func TestForwardingHeadersAreTheClientsOwn(t *testing.T) {
+	stack := testutil.New(t)
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.Header.Get("X-Forwarded-For")+"|"+r.Header.Get("Forwarded")+"|"+r.Header.Get("X-Forwarded-Host"))
+	}))
+	defer target.Close()
+
+	for _, c := range []struct {
+		set  http.Header
+		want string
+	}{
+		{http.Header{}, "||"},
+		{http.Header{"X-Forwarded-For": {"10.0.0.1"}, "Forwarded": {"for=10.0.0.1"}}, "10.0.0.1|for=10.0.0.1|"},
+	} {
+		req, err := http.NewRequest(http.MethodGet, target.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header = c.set
+
+		res, err := stack.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+
+		if string(body) != c.want {
+			t.Errorf("sent %v, the target saw %q", c.set, body)
+		}
+	}
+}

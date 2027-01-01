@@ -37,9 +37,6 @@ func (p *Proxy) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 
 	outreq.Header.Set("Connection", "Upgrade")
 	outreq.Header.Set("Upgrade", "websocket")
-	outreq.Header.Del("X-Forwarded-For")
-	outreq.Header.Del("X-Forwarded-Host")
-	outreq.Header.Del("X-Forwarded-Proto")
 
 	// An extension is an offer. Not passing it on means the server does
 	// not negotiate it, and the frames stay readable.

@@ -323,3 +323,38 @@ func TestWebSocketLargeMessageIsRelayedWholeAndStoredCapped(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// A frame the relay does not understand goes through byte for byte,
+// header included.
+func TestWebSocketUnknownFrameIsRelayedWhole(t *testing.T) {
+	stack := testutil.New(t)
+
+	odd := []byte{0x83, 0x02, 'h', 'i'}
+	got := make(chan []byte, 1)
+
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, brw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+
+		_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
+			"Sec-WebSocket-Protocol: echo\r\nSec-WebSocket-Accept: "+wsframe.AcceptKey(r.Header.Get("Sec-WebSocket-Key"))+"\r\n\r\n")
+
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		buf := make([]byte, len(odd))
+		n, _ := io.ReadFull(brw, buf)
+		got <- buf[:n]
+	}))
+	defer target.Close()
+
+	conn, _ := wsClient(t, stack, target)
+	if _, err := conn.Write(odd); err != nil {
+		t.Fatal(err)
+	}
+
+	if b := <-got; !bytes.Equal(b, odd) {
+		t.Fatalf("the server got %x, want %x", b, odd)
+	}
+}

@@ -3,11 +3,14 @@ package reqlog
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"io/fs"
 
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
+	"github.com/yousysadmin/ihttp/internal/database"
 	"github.com/yousysadmin/ihttp/internal/domain/project"
 	"github.com/yousysadmin/ihttp/internal/models/reqlog"
 )
@@ -104,6 +107,80 @@ func (s *Store) hydrate(e *reqlog.Entry) error {
 	return nil
 }
 
+// hydrateLate is hydrate for an entry read in a transaction that has
+// ended, which may have been deleted or rewritten since. A file that is
+// not there sends it back to the database for the entry as it is now, and
+// it reports false when there is none any more.
+func (s *Store) hydrateLate(ctx context.Context, e *reqlog.Entry) (bool, error) {
+	projectID, id := e.ProjectID, e.ID
+
+	err := s.hydrate(e)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return err == nil, err
+	}
+
+	now, err := s.Get(ctx, projectID, id)
+	if err != nil || now == nil {
+		return false, err
+	}
+
+	*e = *now
+
+	return true, nil
+}
+
+// ExportRecord is a stored record as it leaves for another instance: the
+// body files stay here, so the bytes go back into the record. It answers
+// nil for an entry that has been deleted since the record was read.
+func (s *Store) ExportRecord(ctx context.Context, raw []byte) ([]byte, error) {
+	if len(refsOf(raw)) == 0 {
+		return raw, nil
+	}
+
+	var e reqlog.Entry
+	if err := database.Decode(raw, &e); err != nil {
+		return nil, err
+	}
+
+	there, err := s.hydrateLate(ctx, &e)
+	if err != nil || !there {
+		return nil, err
+	}
+
+	return database.Encode(e)
+}
+
+// ImportRecord is a record from another instance as projectID stores it,
+// its large bodies written to files of this one. A reference the record
+// came with names a file on the machine that wrote it and is never
+// followed here. Where that was all there was of a body, the body is
+// marked as cut short.
+func (s *Store) ImportRecord(projectID string, raw []byte) ([]byte, error) {
+	var e reqlog.Entry
+	if err := database.Decode(raw, &e); err != nil {
+		return nil, err
+	}
+
+	e.ProjectID = projectID
+
+	if e.BodyRef != "" {
+		e.BodyRef = ""
+		e.BodyTruncated = e.BodyTruncated || len(e.Body) == 0
+	}
+
+	if r := e.Response; r != nil && r.BodyRef != "" {
+		r.BodyRef = ""
+		r.BodyTruncated = r.BodyTruncated || len(r.Body) == 0
+	}
+
+	// Nothing is stale: the references were cleared above.
+	if _, err := s.offload(&e); err != nil {
+		return nil, err
+	}
+
+	return database.Encode(e)
+}
+
 // storedRefs are the body files a stored record points at. Decoded on
 // its own rather than by decoding the whole entry: a delete needs the
 // references and nothing else, and the bodies are exactly what should
@@ -194,10 +271,26 @@ func (s *Store) SweepBodies(ctx context.Context) (int, error) {
 	})
 }
 
+// dropFiles removes body files no record names any more, once nobody is
+// reading a record that did.
+func (s *Store) dropFiles(refs []string) {
+	if len(refs) == 0 {
+		return
+	}
+
+	s.files.Lock()
+	defer s.files.Unlock()
+
+	s.blobs.Delete(refs...)
+}
+
 // DropProjectBodies removes every body file of one project, for a
 // project that has been deleted. Called from the console's wiring,
 // since a deleted project's buckets are gone before this store hears
 // about it and there is then nothing left to reconcile against.
 func (s *Store) DropProjectBodies(projectID string) {
+	s.files.Lock()
+	defer s.files.Unlock()
+
 	s.blobs.DeleteGroup(projectID)
 }

@@ -1,9 +1,11 @@
 package filter
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -432,9 +434,13 @@ func (s HTTPSubject) Exists(key string) (bool, bool) {
 			return false, true
 		}
 
-		return s.Req.URL.Query().Has(name), true
+		_, found := param(s.Req.URL.Query(), name)
+
+		return found, true
 	case "req.form":
-		return s.form().Has(name), true
+		_, found := param(s.form(), name)
+
+		return found, true
 	}
 
 	return false, false
@@ -515,9 +521,13 @@ func (s HTTPSubject) dynamic(key string) (string, bool) {
 			return "", true
 		}
 
-		return s.Req.URL.Query().Get(name), true
+		v, _ := param(s.Req.URL.Query(), name)
+
+		return v, true
 	case "req.form":
-		return s.form().Get(name), true
+		v, _ := param(s.form(), name)
+
+		return v, true
 	}
 
 	return "", false
@@ -586,6 +596,24 @@ func (s HTTPSubject) setCookie(name string) (string, bool) {
 		k, v, _ := strings.Cut(strings.TrimSpace(first), "=")
 		if strings.EqualFold(k, name) {
 			return v, true
+		}
+	}
+
+	return "", false
+}
+
+// param finds a query or form parameter by name, ignoring its case: a
+// key is lower-cased before it reaches a subject, so an exact lookup
+// would never find userId. Of names that differ only in case the first
+// in order is taken, so the same query always answers the same.
+func param(values url.Values, name string) (string, bool) {
+	if v, ok := values[name]; ok && len(v) > 0 {
+		return v[0], true
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		if strings.EqualFold(k, name) && len(values[k]) > 0 {
+			return values[k][0], true
 		}
 	}
 

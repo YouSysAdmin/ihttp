@@ -480,3 +480,86 @@ func drain(ch chan string, n int) []string {
 
 	return out
 }
+
+// A job the last process was running when it went away must not stay
+// running for ever: the console would offer neither Run nor Save.
+func TestAnInterruptedJobIsSettledOnOpen(t *testing.T) {
+	stack := testutil.New(t)
+	stack.OpenProject(t, "interrupted")
+	ctx := t.Context()
+
+	job, err := stack.Automation.Save(ctx, automation.SaveJob{
+		URL:     "http://x.test/AUTO",
+		Payload: models.Payload{Kind: models.PayloadNumbers, From: 1, To: 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	job.Status = models.StatusRunning
+	if err := automation.NewStore(stack.DB).PutJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+
+	id := stack.Projects.ActiveID()
+	stack.Projects.Close()
+
+	if _, err := stack.Projects.Open(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := stack.Automation.Get(ctx, job.ID)
+	if err != nil || got.Status != models.StatusStopped || got.Error == "" {
+		t.Fatalf("status %q, error %q (%v)", got.Status, got.Error, err)
+	}
+}
+
+// Closing and opening the project does not touch a run that is alive.
+func TestReopeningLeavesALiveRunAlone(t *testing.T) {
+	stack := testutil.New(t)
+	stack.OpenProject(t, "live")
+	ctx := t.Context()
+
+	release := make(chan struct{})
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer target.Close()
+
+	job, err := stack.Automation.Save(ctx, automation.SaveJob{
+		URL:     target.URL + "/AUTO",
+		Payload: models.Payload{Kind: models.PayloadNumbers, From: 1, To: 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := stack.Automation.Start(ctx, job.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	id := stack.Projects.ActiveID()
+	stack.Projects.Close()
+
+	if _, err := stack.Projects.Open(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := stack.Automation.Get(ctx, job.ID)
+	close(release)
+
+	if err != nil || got.Status != models.StatusRunning {
+		t.Fatalf("status %q (%v)", got.Status, err)
+	}
+
+	waitDone(t, stack, job.ID)
+}
+
+func TestAHugeRangeIsRefusedNotWrapped(t *testing.T) {
+	for _, p := range []models.Payload{
+		{Kind: models.PayloadNumbers, From: math.MinInt, To: math.MaxInt},
+		{Kind: models.PayloadNumbers, From: math.MaxInt, To: math.MinInt, Step: -1},
+	} {
+		if n, err := automation.Count(p); err == nil {
+			t.Errorf("%d to %d counted as %d", p.From, p.To, n)
+		}
+	}
+}

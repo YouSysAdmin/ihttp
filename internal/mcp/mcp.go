@@ -163,7 +163,9 @@ func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			continue
 		}
 
-		data, err := json.Marshal(answer)
+		// A captured body is whatever was on the wire, and one that is not
+		// UTF-8 must not end the session.
+		data, err := json.Marshal(answer, jsontext.AllowInvalidUTF8(true))
 		if err != nil {
 			return fmt.Errorf("mcp: marshal answer: %w", err)
 		}

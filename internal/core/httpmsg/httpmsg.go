@@ -103,6 +103,31 @@ func (hs Headers) Lookup() http.Header {
 	return out
 }
 
+// Apply puts the list on a request about to be sent, as ToHTTP does, and
+// takes out what net/http does not read from the header map whatever
+// its casing. Host moves to req.Host, which is the only place it is
+// read from. Content-Length is left to the transport, which counts the
+// body. User-Agent takes its canonical name, or the transport would add
+// one of its own beside it. A name with a leading colon is an HTTP/2 pseudo-header a HAR
+// carried along, and no transport sends one.
+func (hs Headers) Apply(req *http.Request) {
+	req.Header = make(http.Header, len(hs))
+
+	for _, h := range hs {
+		switch {
+		case strings.HasPrefix(h.Name, ":"), strings.EqualFold(h.Name, "Content-Length"):
+		case strings.EqualFold(h.Name, "Host"):
+			if h.Value != "" {
+				req.Host = h.Value
+			}
+		case strings.EqualFold(h.Name, "User-Agent"):
+			req.Header.Add(h.Name, h.Value)
+		default:
+			req.Header[h.Name] = append(req.Header[h.Name], h.Value)
+		}
+	}
+}
+
 // Get returns the first value carried under name, matched without
 // regard to case, or "".
 func (hs Headers) Get(name string) string {
@@ -172,8 +197,15 @@ func ReadBody(r io.Reader, limit int64) (Body, bool, error) {
 }
 
 // Replace puts body back on the message reader after it has been read,
-// so the next reader sees exactly what the first one did.
+// so the next reader sees exactly what the first one did. An empty body
+// is http.NoBody: any other reader is a body of unknown length to the
+// transport, which then will not retry the request on a fresh connection
+// when a pooled one turns out to be dead.
 func Replace(body Body) io.ReadCloser {
+	if len(body) == 0 {
+		return http.NoBody
+	}
+
 	return io.NopCloser(bytes.NewReader(body))
 }
 

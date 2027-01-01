@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -347,6 +348,10 @@ func (s *Service) UpdateSettings(ctx context.Context, change func(*project.Setti
 	if p.Settings.Rules == nil {
 		p.Settings.Rules = []project.Rule{}
 	}
+
+	// A change to another setting leaves the rules sharing the slice of
+	// the snapshot the proxy is reading.
+	p.Settings.Rules = slices.Clone(p.Settings.Rules)
 
 	for i := range p.Settings.Rules {
 		if p.Settings.Rules[i].ID == "" {

@@ -1,15 +1,20 @@
 package proxy_test
 
 import (
+	"bufio"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	projectmodels "github.com/yousysadmin/ihttp/internal/models/project"
 	reqlogmodels "github.com/yousysadmin/ihttp/internal/models/reqlog"
+	"github.com/yousysadmin/ihttp/internal/proxy"
 	"github.com/yousysadmin/ihttp/internal/testutil"
 )
 
@@ -217,5 +222,48 @@ func TestNoDecryptIsValidatedOnSave(t *testing.T) {
 		return nil
 	}); err == nil {
 		t.Fatal("a broken host pattern was accepted")
+	}
+}
+
+// A target that speaks first may have its greeting in the same packet as
+// the upstream proxy's answer to CONNECT.
+func TestBytesBehindTheConnectAnswerAreKept(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+
+		if _, err := http.ReadRequest(bufio.NewReader(conn)); err != nil {
+			return
+		}
+
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\n\r\n220 hello")
+	}()
+
+	stack := testutil.New(t, testutil.WithProxy(func(o *proxy.Options) {
+		o.UpstreamProxy = http.ProxyURL(&url.URL{Scheme: "http", Host: ln.Addr().String()})
+		o.Passthrough = func(string) bool { return true }
+	}))
+
+	conn, err := net.Dial("tcp", strings.TrimPrefix(stack.Proxy.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	_, _ = io.WriteString(conn, "CONNECT mail.test:25 HTTP/1.1\r\nHost: mail.test:25\r\n\r\n")
+
+	all, _ := io.ReadAll(conn)
+	if !strings.HasSuffix(string(all), "\r\n\r\n220 hello") {
+		t.Fatalf("the client got %q", all)
 	}
 }

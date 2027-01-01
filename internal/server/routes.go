@@ -16,13 +16,14 @@ import (
 	"github.com/yousysadmin/ihttp/internal/domain/upstreams"
 )
 
-// registerRoutes wires every route. Handlers live beside their domain in
+// registerRoutes wires every route. closing ends the event streams when
+// the server shuts down. Handlers live beside their domain in
 // an endpoint.go, and this file only says which path reaches which.
-func registerRoutes(mux *http.ServeMux, d Deps) {
+func registerRoutes(mux *http.ServeMux, d Deps, closing <-chan struct{}) {
 	h := func(fn response.Handler) http.Handler { return response.Handle(fn) }
 
 	mux.Handle("GET /api/info", h(infoHandler(d)))
-	mux.Handle("GET /api/events", eventStream(d))
+	mux.Handle("GET /api/events", eventStream(d, closing))
 	mux.HandleFunc("GET /api/ca.pem", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/x-pem-file")
 		w.Header().Set("Content-Disposition", `attachment; filename="ihttp-ca.pem"`)

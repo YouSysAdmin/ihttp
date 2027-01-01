@@ -263,7 +263,7 @@ func (s *Service) Save(ctx context.Context, in SaveRequest) (sender.Request, err
 		CreatedAt: now,
 		UpdatedAt: now,
 		Method:    in.method(),
-		URL:       in.URL,
+		URL:       strings.TrimSpace(in.URL),
 		Proto:     in.proto(),
 		Headers:   in.headers(),
 	}
@@ -350,6 +350,10 @@ func (s *Service) Send(ctx context.Context, id string) (sender.Request, error) {
 		return sender.Request{}, err
 	}
 
+	if stored == nil {
+		return sender.Request{}, ErrNotFound
+	}
+
 	r := *stored
 
 	sendCtx, cancel := context.WithTimeout(ctx, s.timeout)
@@ -360,11 +364,10 @@ func (s *Service) Send(ctx context.Context, id string) (sender.Request, error) {
 		return sender.Request{}, fmt.Errorf("sender: build request: %w", err)
 	}
 
-	req.Header = r.Headers.ToHTTP()
-	req.Header.Del("Content-Length")
+	r.Headers.Apply(req)
 	req.ContentLength = int64(len(r.Body))
 
-	if req.Header.Get("User-Agent") == "" {
+	if r.Headers.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", pkg.AppName+"/"+pkg.Version)
 	}
 

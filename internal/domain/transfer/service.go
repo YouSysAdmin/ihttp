@@ -25,7 +25,6 @@ import (
 	automationmodels "github.com/yousysadmin/ihttp/internal/models/automation"
 	projectmodels "github.com/yousysadmin/ihttp/internal/models/project"
 	protoschemamodels "github.com/yousysadmin/ihttp/internal/models/protoschema"
-	reqlogmodels "github.com/yousysadmin/ihttp/internal/models/reqlog"
 	sendermodels "github.com/yousysadmin/ihttp/internal/models/sender"
 	"github.com/yousysadmin/ihttp/pkg"
 )
@@ -34,13 +33,15 @@ import (
 type Service struct {
 	db       *bolt.DB
 	projects *project.Service
+	logs     *reqlog.Store
 	log      *slog.Logger
 }
 
 // NewService builds a Service over db and the project service that owns
-// the list.
-func NewService(db *bolt.DB, projects *project.Service, log *slog.Logger) *Service {
-	return &Service{db: db, projects: projects, log: log}
+// the list. logs is the log's store, which knows the bodies it keeps
+// outside the database.
+func NewService(db *bolt.DB, projects *project.Service, logs *reqlog.Store, log *slog.Logger) *Service {
+	return &Service{db: db, projects: projects, logs: logs, log: log}
 }
 
 // buckets are the per-project buckets an export carries, in file order.
@@ -117,6 +118,18 @@ func (s *Service) Export(ctx context.Context, id string, settingsOnly bool) (nam
 				}
 
 				for _, r := range page {
+					if bytes.Equal(name, reqlog.BucketLogs) {
+						r.v, err = s.logs.ExportRecord(ctx, r.v)
+						if err != nil {
+							return err
+						}
+
+						// Deleted since the page was read.
+						if r.v == nil {
+							continue
+						}
+					}
+
 					if err := writeTokens(enc, jsontext.BeginObject, jsontext.String("k"), jsontext.String(string(r.k)), jsontext.String("v")); err != nil {
 						return err
 					}
@@ -251,7 +264,7 @@ func (s *Service) read(ctx context.Context, r io.Reader, newID string) (projectm
 	for {
 		tok, err := dec.ReadToken()
 		if err != nil {
-			return p, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
+			return p, fmt.Errorf("%w: %w", ErrBadEnvelope, err)
 		}
 
 		if tok.Kind() == '}' {
@@ -262,7 +275,7 @@ func (s *Service) read(ctx context.Context, r io.Reader, newID string) (projectm
 		case "format":
 			v, err := dec.ReadValue()
 			if err != nil {
-				return p, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
+				return p, fmt.Errorf("%w: %w", ErrBadEnvelope, err)
 			}
 
 			var name string
@@ -274,7 +287,7 @@ func (s *Service) read(ctx context.Context, r io.Reader, newID string) (projectm
 		case "version":
 			v, err := dec.ReadValue()
 			if err != nil {
-				return p, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
+				return p, fmt.Errorf("%w: %w", ErrBadEnvelope, err)
 			}
 
 			n, err := strconv.Atoi(string(v))
@@ -289,7 +302,7 @@ func (s *Service) read(ctx context.Context, r io.Reader, newID string) (projectm
 			versionChecked = true
 		case "project":
 			if err := json.UnmarshalDecode(dec, &p); err != nil {
-				return p, fmt.Errorf("%w: project: %v", ErrBadEnvelope, err)
+				return p, fmt.Errorf("%w: project: %w", ErrBadEnvelope, err)
 			}
 
 			haveProject = true
@@ -303,7 +316,7 @@ func (s *Service) read(ctx context.Context, r io.Reader, newID string) (projectm
 			}
 		default:
 			if err := dec.SkipValue(); err != nil {
-				return p, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
+				return p, fmt.Errorf("%w: %w", ErrBadEnvelope, err)
 			}
 		}
 	}
@@ -323,7 +336,7 @@ func (s *Service) readBuckets(ctx context.Context, dec *jsontext.Decoder, newID 
 	for {
 		tok, err := dec.ReadToken()
 		if err != nil {
-			return fmt.Errorf("%w: %v", ErrBadEnvelope, err)
+			return fmt.Errorf("%w: %w", ErrBadEnvelope, err)
 		}
 
 		if tok.Kind() == '}' {
@@ -359,12 +372,12 @@ func (s *Service) readBuckets(ctx context.Context, dec *jsontext.Decoder, newID 
 
 			var rec Record
 			if err := json.UnmarshalDecode(dec, &rec); err != nil {
-				return fmt.Errorf("%w: bucket %s: %v", ErrBadEnvelope, name, err)
+				return fmt.Errorf("%w: bucket %s: %w", ErrBadEnvelope, name, err)
 			}
 
-			v, err := rewrite(name, rec.V, newID)
+			v, err := s.rewrite(name, rec.V, newID)
 			if err != nil {
-				return fmt.Errorf("%w: bucket %s, record %q: %v", ErrBadEnvelope, name, rec.K, err)
+				return fmt.Errorf("%w: bucket %s, record %q: %w", ErrBadEnvelope, name, rec.K, err)
 			}
 
 			batch = append(batch, Record{K: rec.K, V: v})
@@ -377,7 +390,7 @@ func (s *Service) readBuckets(ctx context.Context, dec *jsontext.Decoder, newID 
 		}
 
 		if _, err := dec.ReadToken(); err != nil {
-			return fmt.Errorf("%w: %v", ErrBadEnvelope, err)
+			return fmt.Errorf("%w: %w", ErrBadEnvelope, err)
 		}
 
 		if err := flush(); err != nil {
@@ -389,17 +402,10 @@ func (s *Service) readBuckets(ctx context.Context, dec *jsontext.Decoder, newID 
 // rewrite decodes a typed record to validate its shape and point it at
 // the new project. The result buckets carry no project id and travel as
 // they are.
-func rewrite(bucket []byte, v jsontext.Value, projectID string) (jsontext.Value, error) {
+func (s *Service) rewrite(bucket []byte, v jsontext.Value, projectID string) (jsontext.Value, error) {
 	switch string(bucket) {
 	case string(reqlog.BucketLogs):
-		var e reqlogmodels.Entry
-		if err := database.Decode(v, &e); err != nil {
-			return nil, err
-		}
-
-		e.ProjectID = projectID
-
-		return database.Encode(e)
+		return s.logs.ImportRecord(projectID, v)
 	case string(sender.BucketRequests):
 		var r sendermodels.Request
 		if err := database.Decode(v, &r); err != nil {
@@ -456,6 +462,8 @@ func (s *Service) put(projectID string, bucket []byte, records []Record) error {
 // discard drops whatever an import wrote under id. Best effort: the
 // import already failed and this is the cleanup.
 func (s *Service) discard(id string) {
+	s.logs.DropProjectBodies(id)
+
 	_ = s.db.Update(func(tx *bolt.Tx) error {
 		data, err := database.Bucket(tx, project.BucketData)
 		if err != nil {

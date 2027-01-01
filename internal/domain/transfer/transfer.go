@@ -1,7 +1,8 @@
 // Package transfer moves a project between instances as one file: every
 // record under the project's data bucket, plus the project itself, in a
-// JSON envelope. Records travel in their STORED form, so an export
-// decodes nothing and an import writes what it reads.
+// JSON envelope. Records travel in their STORED form, with one exception:
+// a body kept in a file beside the database goes back into its record,
+// since the file does not travel.
 package transfer
 
 import "errors"

@@ -59,16 +59,17 @@ func (h Handler) Import(w http.ResponseWriter, r *http.Request) error {
 }
 
 func mapErr(err error) error {
+	// First: a file cut off at the limit also reads as a malformed one.
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return response.PayloadTooLarge("the file is larger than the import allows")
+	}
+
 	switch {
 	case errors.Is(err, project.ErrNotFound):
 		return response.NotFound("project not found")
 	case errors.Is(err, ErrBadEnvelope), errors.Is(err, ErrUnsupportedVersion),
 		errors.Is(err, project.ErrInvalidSettings), errors.Is(err, project.ErrNameTaken):
 		return response.BadRequest(err.Error())
-	}
-
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return response.PayloadTooLarge("the file is larger than the import allows")
 	}
 
 	return err

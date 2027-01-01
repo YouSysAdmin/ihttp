@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	bolt "go.etcd.io/bbolt"
 
@@ -24,6 +25,12 @@ import (
 type Store struct {
 	db    *bolt.DB
 	blobs *blobstore.Store
+
+	// files is held for reading by whoever reads records together with
+	// their body files, and for writing while files are removed. A file
+	// goes only after the record that named it, so a reader that still
+	// sees the record is holding this and the file waits for it.
+	files sync.RWMutex
 }
 
 // NewStore builds a Store over db. blobs may be nil, and then every
@@ -56,6 +63,12 @@ func messagePrefix(entryID string) []byte {
 // Put writes or rewrites an entry. A body past the threshold goes to a
 // file first, so what reaches the database is a record.
 func (s *Store) Put(ctx context.Context, e reqlog.Entry) error {
+	// e is a copy and its response is not, and offloading takes the body
+	// out of the one it is given.
+	if e.Response != nil {
+		e.Response = new(*e.Response)
+	}
+
 	stale, err := s.offload(&e)
 	if err != nil {
 		return err
@@ -79,7 +92,7 @@ func (s *Store) Put(ctx context.Context, e reqlog.Entry) error {
 	}
 
 	// Only once the record that stopped pointing at them is committed.
-	s.blobs.Delete(stale...)
+	s.dropFiles(stale)
 
 	return nil
 }
@@ -141,13 +154,16 @@ func (s *Store) Update(ctx context.Context, projectID, id string, change func(*r
 		return err
 	}
 
-	s.blobs.Delete(stale...)
+	s.dropFiles(stale)
 
 	return nil
 }
 
 // Get returns one entry, or (nil, nil) when the project has none by id.
 func (s *Store) Get(ctx context.Context, projectID, id string) (*reqlog.Entry, error) {
+	s.files.RLock()
+	defer s.files.RUnlock()
+
 	var out *reqlog.Entry
 
 	err := s.db.View(func(tx *bolt.Tx) error {
@@ -187,7 +203,12 @@ func (s *Store) Get(ctx context.Context, projectID, id string) (*reqlog.Entry, e
 // limit of them, and reports whether more remain. keep returns false for
 // an entry the caller does not want counted - a filtered-out one - and
 // stop reports that the caller has enough.
+//
+// fn runs inside the transaction and must not call back into the store.
 func (s *Store) Walk(ctx context.Context, projectID, before string, limit int, fn func(reqlog.Entry) (keep, stop bool, err error)) (bool, error) {
+	s.files.RLock()
+	defer s.files.RUnlock()
+
 	more := false
 
 	err := s.db.View(func(tx *bolt.Tx) error {
@@ -268,7 +289,8 @@ const eachPage = 200
 // wants, and stops at the first error fn returns. Entries are read a
 // page at a time and fn runs between transactions.
 //
-// Bodies are whole: an offloaded one is read back before fn sees it.
+// Bodies are whole: an offloaded one is read back before fn sees it. An
+// entry deleted since its page was read is skipped.
 func (s *Store) Each(ctx context.Context, projectID string, fn func(reqlog.Entry) error) error {
 	return s.each(ctx, projectID, true, fn)
 }
@@ -331,8 +353,13 @@ func (s *Store) each(ctx context.Context, projectID string, bodies bool, fn func
 			}
 
 			if bodies {
-				if err := s.hydrate(&e); err != nil {
+				there, err := s.hydrateLate(ctx, &e)
+				if err != nil {
 					return err
+				}
+
+				if !there {
+					continue
 				}
 			}
 
@@ -362,7 +389,7 @@ func (s *Store) Delete(ctx context.Context, projectID, id string) error {
 		return err
 	}
 
-	s.blobs.Delete(refs...)
+	s.dropFiles(refs)
 
 	return nil
 }
@@ -393,7 +420,7 @@ func (s *Store) DeleteMany(ctx context.Context, projectID string, ids []string) 
 		return err
 	}
 
-	s.blobs.Delete(refs...)
+	s.dropFiles(refs)
 
 	return nil
 }
@@ -668,7 +695,7 @@ func (s *Store) Clear(ctx context.Context, projectID string) error {
 
 	// Every entry of the project has gone, so every body file of it is
 	// nobody's. The whole group goes rather than one file at a time.
-	s.blobs.DeleteGroup(projectID)
+	s.DropProjectBodies(projectID)
 
 	return nil
 }
@@ -774,7 +801,7 @@ func (s *Store) Trim(ctx context.Context, projectID string, max int) (int, error
 
 	// Retention that left the bodies behind would keep exactly what it
 	// is there to reclaim.
-	s.blobs.Delete(refs...)
+	s.dropFiles(refs)
 
 	return dropped, nil
 }
