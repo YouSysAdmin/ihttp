@@ -102,7 +102,7 @@ Some placeholders need no capture at all:
 Three things worth knowing:
 
 - **A name with no value is left as it is.** A header that quietly
-  became empty costs an afternoon; a literal `${token}` arriving at the
+  became empty costs an afternoon. A literal `${token}` arriving at the
   server is obvious the first time you look at the log.
 - **Captured values are never stored.** They live while the project is
   open and go when it closes - a token has no business in a settings

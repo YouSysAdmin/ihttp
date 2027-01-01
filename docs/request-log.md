@@ -32,7 +32,7 @@ A body is shown for what it is:
 | gRPC            | frame by frame, decoded from the wire format, or with field names and JSON when a schema is loaded                 |
 | protobuf        | the same field-by-field view for a bare `application/x-protobuf` body, and for a binary WebSocket frame on request |
 | a form          | `x-www-form-urlencoded` and `multipart/form-data` as their fields, with a Source toggle                            |
-| GraphQL         | the document and its variables apart; the result with its errors above the data                                    |
+| GraphQL         | the document and its variables apart, the result with its errors above the data                                    |
 | anything binary | a hex dump of the first 64 KiB, with a download for the rest                                                       |
 
 A protobuf body that is **not** gRPC - `application/x-protobuf`,
@@ -70,7 +70,7 @@ The row and the facts line then name the operation - `query Viewer`,
 is no log at all. A result carrying errors says how many, in red.
 
 The request is shown as **the document and its variables apart**, which
-is how they were written and how they are read; every client sends the
+is how they were written and how they are read. Every client sends the
 document escaped into one JSON string, which is unreadable. The result
 puts its **errors above the data**: a failed GraphQL call is usually a
 200, and errors below a screenful of data are errors nobody sees. Each
@@ -119,7 +119,7 @@ The [filter language](filter-language.md) reads the same cookies:
 The **Raw** tab shows the message in wire form - start line, headers, a
 blank line, the body - with a Copy button. It is the fastest way to
 eyeball a protocol-level problem and the shape to paste into a bug
-report; what Copy puts on the clipboard uses CRLF, so it is also a
+report. What Copy puts on the clipboard uses CRLF, so it is also a
 request `nc` will send.
 
 It is a **reconstruction** and the tab says so. It is built from what

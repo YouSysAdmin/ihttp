@@ -128,7 +128,7 @@ version to compare against, so `--check` says so and a plain `update`
 installs the latest release.
 
 `serve` asks the same question on start and logs one line when a newer
-release exists; it never installs anything. `--no-update-check`, or
+release exists. It never installs anything. `--no-update-check`, or
 `IHTTP_NO_UPDATE_CHECK=true`, turns that off.
 
 Installed through a package manager - Homebrew, a `.deb` - update through
