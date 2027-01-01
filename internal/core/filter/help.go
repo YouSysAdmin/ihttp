@@ -18,8 +18,8 @@ Two terms side by side are ANDed. A bare word with no operator matches
 it as a substring anywhere in the exchange, ignoring case.
 
 Operators:
-  =  !=            equality; methods, hosts, schemes and types ignore case
-  >  <  >=  <=     ordering; numeric when both sides are numbers
+  =  !=            equality, where methods, hosts, schemes and types ignore case
+  >  <  >=  <=     ordering, numeric when both sides are numbers
   =~  !~           regular expression (Go syntax)
   contains         substring, ignoring case
   in (a, b, c)     any of
@@ -47,7 +47,7 @@ Request fields:
   req.cookie.<name> one cookie of the Cookie header
   req.query.<name>  one query parameter
   req.form.<name>   one field of a urlencoded body
-  req.tag           a tag on the entry; req.tags is the same key
+  req.tag           a tag on the entry, req.tags is the same key
   req.note          the note on the entry
   req.color         the colour mark: red, orange, yellow, green, blue, purple, gray
   req.websocket     true when the request asked to upgrade
@@ -72,7 +72,7 @@ nothing, so one query runs over a log where some rows are still waiting:
   res.cookie.<name>   one Set-Cookie value
   res.streamed      true when the body went to the client uncaptured
   res.grpcStatus    the grpc-status of a gRPC call, 0 for OK
-  res.gqlErrors     errors in a GraphQL result; nothing when not one
+  res.gqlErrors     errors in a GraphQL result, nothing when not one
 
 Timing fields. An exchange that was not measured answers nothing for
 these rather than zero, so res.tls > 200ms never matches a request that

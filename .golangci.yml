@@ -4,6 +4,14 @@ linters:
   default: standard
   enable:
     - bodyclose
+    - copyloopvar
+    - durationcheck
+    - errorlint
+    - intrange
+    - misspell
+    - nolintlint
+    - unconvert
+    - wastedassign
   settings:
     staticcheck:
       checks:

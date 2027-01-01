@@ -41,7 +41,7 @@ const (
 	// apiTimeout bounds the GitHub API and checksum requests.
 	apiTimeout = 30 * time.Second
 	// downloadTimeout bounds the release archive download, which can be
-	// large and slow; it must not share the short API budget.
+	// large and slow, so it must not share the short API budget.
 	downloadTimeout = 10 * time.Minute
 
 	// maxBinarySize caps how much data is extracted from a release
@@ -549,8 +549,8 @@ func atomicReplace(exePath string, data []byte) error {
 		return fmt.Errorf("failed to write new binary to %s: %w", newPath, err)
 	}
 
-	// os.WriteFile mode is subject to umask; enforce the intended
-	// permissions.
+	// os.WriteFile mode is subject to umask, so the intended
+	// permissions are enforced.
 	if err := os.Chmod(newPath, mode); err != nil {
 		_ = os.Remove(newPath)
 
@@ -623,14 +623,14 @@ func parseVersion(s string) (major, minor, patch int, err error) {
 // ---------------------------------------------------------------------------
 
 // SetHTTPClient replaces the package-level HTTP client.
-// Intended for tests only; not safe to call concurrently with an
+// Intended for tests only: not safe to call concurrently with an
 // in-flight check or download.
 func SetHTTPClient(c *http.Client) {
 	httpClient = c
 }
 
 // execPathFunc overrides the function used to determine the current
-// executable path. Intended for tests; nil means the real path is used.
+// executable path. Intended for tests, and nil means the real path is used.
 var execPathFunc func() (string, error)
 
 func getExecPath() (string, error) {

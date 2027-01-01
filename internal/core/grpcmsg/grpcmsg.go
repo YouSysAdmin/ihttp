@@ -162,7 +162,7 @@ func Split(body []byte, kind Kind, encoding string) ([]Frame, error) {
 	if kind == KindWebText {
 		var err error
 		if body, err = decodeChunks(body); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrFraming, err)
+			return nil, fmt.Errorf("%w: %w", ErrFraming, err)
 		}
 	}
 

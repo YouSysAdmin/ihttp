@@ -230,7 +230,7 @@ func (s *switcher) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // CloseIdleConnections drops the pooled connections of every per-host
 // transport this keeper built. The bases are closed by whoever owns
-// them; these clones are only reachable from here.
+// them, and these clones are only reachable from here.
 func (k *Keeper) CloseIdleConnections() {
 	if k == nil {
 		return

@@ -45,7 +45,7 @@ This is the one place captured traffic can leave the machine, since the
 agent may be a model on somebody else's hardware. So:
 
   - credential headers and secret-looking query values are masked unless
-    --no-redact says otherwise. Bodies are NOT scanned; a token under an
+    --no-redact says otherwise. Bodies are NOT scanned: a token under an
     unusual name in a body will go out as it is.
   - nothing is changed without --allow-write, which adds opening a
     project, re-sending a request and answering a held exchange.

@@ -163,7 +163,7 @@ export interface HostOverride {
   host: string
   // An IP, optionally with a port, and optionally behind http:// or
   // https:// to decide whether the hop to it is TLS. Without a port the
-  // request's own is kept; without a scheme, the client's.
+  // request's own is kept, and without a scheme the client's.
   address: string
   enabled: boolean
 }

@@ -179,6 +179,7 @@ func harEntryOf(e reqlog.Entry) harEntry {
 	if t := r.Timings; t != nil {
 		out.ServerIPAddress = hostOf(t.ServerAddr)
 	}
+
 	out.Response = harResponse{
 		Status:      r.StatusCode,
 		StatusText:  r.Status,

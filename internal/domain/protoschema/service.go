@@ -98,7 +98,7 @@ func (s *Service) Upload(ctx context.Context, name string, data []byte) (protosc
 
 		set, err = compile(ctx, name, data, existing)
 		if err != nil {
-			return protoschema.Summary{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+			return protoschema.Summary{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	} else {
 		sc.Kind = protoschema.KindDescriptorSet
@@ -109,7 +109,7 @@ func (s *Service) Upload(ctx context.Context, name string, data []byte) (protosc
 		}
 
 		if _, err := protodesc.NewFiles(set); err != nil {
-			return protoschema.Summary{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+			return protoschema.Summary{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
 
