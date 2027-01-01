@@ -119,3 +119,12 @@ func Snippets(in httpmsg.SnippetInput) SnippetsResponse {
 		PowerShell: httpmsg.PowerShell(in),
 	}
 }
+
+// SendMessageRequest is the body of POST /api/request-logs/{id}/messages.
+// Direction is "out" to the server or "in" to the client. Base64 says the
+// payload is encoded bytes, sent as a binary message, and not text.
+type SendMessageRequest struct {
+	Direction string `json:"direction"`
+	Payload   string `json:"payload"`
+	Base64    bool   `json:"base64"`
+}

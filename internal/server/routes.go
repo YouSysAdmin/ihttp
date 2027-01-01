@@ -75,7 +75,7 @@ func registerRoutes(mux *http.ServeMux, d Deps, closing <-chan struct{}) {
 	mux.Handle("GET /api/projects/{id}/export", h(x.Export))
 	mux.Handle("POST /api/projects/import", h(x.Import))
 
-	l := reqlog.Handler{Svc: d.ReqLogs}
+	l := reqlog.Handler{Svc: d.ReqLogs, Sockets: d.Sockets}
 	if d.Schemas != nil {
 		l.Schemas = d.Schemas
 	}
@@ -99,6 +99,7 @@ func registerRoutes(mux *http.ServeMux, d Deps, closing <-chan struct{}) {
 	mux.Handle("GET /api/request-logs/{id}/snippets", h(l.Snippets))
 	mux.Handle("GET /api/request-logs/{id}/grpc/{side}", h(l.GRPC))
 	mux.Handle("GET /api/request-logs/{id}/messages", h(l.Messages))
+	mux.Handle("POST /api/request-logs/{id}/messages", h(l.SendMessage))
 	mux.Handle("GET /api/request-logs/{id}/messages/{seq}", h(l.Message))
 	mux.Handle("GET /api/request-logs/{id}/messages/{seq}/body", h(l.MessageBody))
 	mux.Handle("GET /api/request-logs/{id}/messages/{seq}/protobuf", h(l.MessageProtobuf))
@@ -113,6 +114,8 @@ func registerRoutes(mux *http.ServeMux, d Deps, closing <-chan struct{}) {
 	mux.Handle("POST /api/intercept/requests/{id}/drop", h(i.DropRequest))
 	mux.Handle("POST /api/intercept/responses/{id}/forward", h(i.ForwardResponse))
 	mux.Handle("POST /api/intercept/responses/{id}/drop", h(i.DropResponse))
+	mux.Handle("POST /api/intercept/messages/{id}/forward", h(i.ForwardMessage))
+	mux.Handle("POST /api/intercept/messages/{id}/drop", h(i.DropMessage))
 
 	s := sender.Handler{Svc: d.Sender}
 	mux.Handle("GET /api/sender/requests", h(s.List))

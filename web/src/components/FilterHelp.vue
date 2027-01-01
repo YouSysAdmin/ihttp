@@ -8,8 +8,9 @@ import { computed } from 'vue'
 const props = withDefaults(
   defineProps<{
     // What is being matched. A request has only req.* fields, a response
-    // has both halves, the log has both plus req.id and req.timestamp.
-    subject?: 'log' | 'request' | 'response'
+    // has both halves, the log has both plus req.id and req.timestamp. A
+    // message has its own ws.* and the req.* of its handshake.
+    subject?: 'log' | 'request' | 'response' | 'message'
   }>(),
   { subject: 'log' },
 )
@@ -44,6 +45,13 @@ const REQUEST_LOG: Field[] = [
   { name: 'req.note', meaning: 'the note on the entry' },
   { name: 'req.color', meaning: 'red, orange, yellow, green, blue, purple, gray' },
   { name: 'req.rule', meaning: 'a rule that acted on it, by name or by action: mock, block' },
+]
+
+const MESSAGE: Field[] = [
+  { name: 'ws.direction', meaning: 'out from the client, in from the server' },
+  { name: 'ws.opcode', meaning: 'text or binary' },
+  { name: 'ws.payload', meaning: 'the message itself' },
+  { name: 'ws.size', meaning: 'the message in bytes' },
 ]
 
 const REQUEST_NAMED: Field[] = [
@@ -118,6 +126,10 @@ const groups = computed<Group[]>(() => {
     { title: 'Request, by name', fields: REQUEST_NAMED },
   ]
 
+  if (props.subject === 'message') {
+    return [{ title: 'Message', fields: MESSAGE }, ...out]
+  }
+
   if (props.subject !== 'request') {
     out.push(
       { title: 'Response', fields: RESPONSE },
@@ -143,6 +155,15 @@ const OPERATORS: [string, string][] = [
 ]
 
 const examples = computed<[string, string][]>(() => {
+  if (props.subject === 'message') {
+    return [
+      ['ws.direction = out', 'only what the client sends'],
+      ['ws.payload contains "\\"type\\":\\"order\\""', 'a quote inside quotes is written \\"'],
+      ['req.host = chat.example.com AND NOT ws.payload contains ping', 'one host, no heartbeat'],
+      ['ws.opcode = text AND ws.size > 1kb', 'long text messages'],
+    ]
+  }
+
   const rows: [string, string][] = [
     ['login', 'anything containing "login", any case'],
     ['req.host = api.example.com', 'one host'],
@@ -186,6 +207,8 @@ const note = computed(() => {
       return 'A request filter runs before anything is sent, so there is no response to test.'
     case 'response':
       return 'A response filter sees the request it answers too, so req.* and res.* combine.'
+    case 'message':
+      return 'A message filter sees the message and the request that opened its connection.'
     default:
       return 'An entry without a response yet answers "" for every res.* field.'
   }

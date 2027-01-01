@@ -326,12 +326,12 @@ between passes.
 
 ## Intercept
 
-Proxy > Intercept holds requests, responses or both before they go on.
-Two filters in the same query language decide what is held, so
+Proxy > Intercept holds requests, responses and WebSocket messages
+before they go on. Three filters in the same query language decide what is held, so
 `req.host = api.example.com AND req.method = POST` stops the writes to
 one API and lets everything else through. A held request can be edited
 in every part, including a binary body kept as it was, then forwarded or
-dropped. A held response the same. The sidebar shows how many are
+dropped. A held response or message the same. The sidebar shows how many are
 waiting.
 
 ## Scope
@@ -340,7 +340,7 @@ Proxy > Scope is what the project is about: URL, header and body
 patterns, any of which puts a request in scope. The log and the sender
 history can be narrowed to it, and the request log can refuse to write
 what is out of it. The intercept does not read it - what it holds is
-decided by its own two filters.
+decided by its own filters.
 
 The same page carries the **do not decrypt** list: host patterns
 relayed as they are, so the client sees the real server's certificate.
@@ -369,6 +369,7 @@ frontend can be worked on without the whole backend running:
 - **Answer from the log** - give a request the response it got when it
   was recorded. Import a HAR and the whole scenario runs without its
   backend.
+- **Replace in, drop or delay WebSocket messages**.
 - **Delay request** - a slow backend on demand. **Delay response** holds
   the answer back instead, which is what a slow link looks like.
 - **Throttle response** - pace the answer at so many bytes a second. It
@@ -544,7 +545,7 @@ to case.
 The request log's **ignore filter** (Request log > Filter options) drops
 what matches before it is written, and may only test `req.*` fields.
 
-Every stored filter - the ignore filter, the two intercept filters and a
+Every stored filter - the ignore filter, the intercept filters and a
 view's query - is checked when it is saved, not when it runs: a field
 the vocabulary does not have is refused there and then, since
 `req.nothing = 1` is a well-formed query and would otherwise fail

@@ -6,24 +6,39 @@ import (
 	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
 )
 
-// Kind says which half of an exchange is waiting.
+// Kind says what is waiting: a half of an exchange, or a message of a
+// WebSocket connection.
 type Kind string
 
-// The two kinds.
+// The kinds.
 const (
 	KindRequest  Kind = "request"
 	KindResponse Kind = "response"
+	KindMessage  Kind = "message"
 )
 
 // Item is one waiting exchange as the console sees it. Request is always
 // set - for a waiting response it is the request that produced it - and
-// Response only for KindResponse.
+// Response only for KindResponse. For a message Request is the handshake,
+// Message is what was said, and EntryID the log entry of the connection:
+// one connection has many messages, so ID is the message's own.
 type Item struct {
 	ID         string    `json:"id"`
 	Kind       Kind      `json:"kind"`
 	ReceivedAt time.Time `json:"received_at"`
 	Request    *Request  `json:"request"`
 	Response   *Response `json:"response,omitzero"`
+	EntryID    string    `json:"entry_id,omitempty"`
+	Message    *Message  `json:"message,omitzero"`
+}
+
+// Message is the WebSocket message of an Item.
+type Message struct {
+	Direction     string       `json:"direction"`
+	Opcode        string       `json:"opcode"`
+	Payload       httpmsg.Body `json:"payload"`
+	PayloadBinary bool         `json:"payload_binary"`
+	PayloadSize   int          `json:"payload_size"`
 }
 
 // Request is the request half of an Item.
@@ -70,6 +85,12 @@ type ForwardResponse struct {
 	Status     string          `json:"status"`
 	Headers    httpmsg.Headers `json:"headers"`
 	Body       httpmsg.Body    `json:"body"`
+}
+
+// ForwardMessage is the body of POST /api/intercept/messages/{id}/forward.
+// Payload is kept when null or absent, as Body is above.
+type ForwardMessage struct {
+	Payload httpmsg.Body `json:"payload"`
 }
 
 // ListResponse is the body of GET /api/intercept/items.

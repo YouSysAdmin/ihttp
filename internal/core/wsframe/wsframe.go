@@ -320,6 +320,16 @@ func (a *Assembler) Append(prefix []byte, n int64) {
 	a.msg.Frames++
 }
 
+// Started reports whether a fragment of the open message has been added.
+func (a *Assembler) Started() bool {
+	return a.msg.Frames > 0
+}
+
+// Payload is what has been kept of the open message so far.
+func (a *Assembler) Payload() []byte {
+	return a.msg.Payload
+}
+
 // Finish closes the message and returns it.
 func (a *Assembler) Finish() Message {
 	m := a.msg

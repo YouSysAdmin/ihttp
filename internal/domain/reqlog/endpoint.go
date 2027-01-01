@@ -2,8 +2,8 @@ package reqlog
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
-	"github.com/yousysadmin/ihttp/internal/core/filter"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,11 +11,14 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/yousysadmin/ihttp/internal/core/filter"
 	"github.com/yousysadmin/ihttp/internal/core/grpcmsg"
 	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
 	"github.com/yousysadmin/ihttp/internal/core/response"
+	"github.com/yousysadmin/ihttp/internal/core/wsframe"
 	"github.com/yousysadmin/ihttp/internal/domain/project"
 	"github.com/yousysadmin/ihttp/internal/models/reqlog"
+	"github.com/yousysadmin/ihttp/internal/proxy"
 )
 
 // Handler answers the request log routes.
@@ -25,6 +28,15 @@ type Handler struct {
 	// Schemas resolves a gRPC method to its message types, when the
 	// project has schemas. Nil reads gRPC without names.
 	Schemas SchemaResolver
+
+	// Sockets writes into an open WebSocket connection.
+	Sockets Sockets
+}
+
+// Sockets is the proxy as far as its open connections go. An interface,
+// so the console's API can be built without one.
+type Sockets interface {
+	SendWebSocket(ctx context.Context, id string, dir proxy.WSDirection, op wsframe.Opcode, payload []byte) error
 }
 
 // SchemaResolver answers the input and output message of a gRPC path.
@@ -282,6 +294,43 @@ func (h Handler) Messages(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	response.JSON(w, http.StatusOK, MessagesResponse{Messages: list, More: more})
+
+	return nil
+}
+
+// SendMessage handles POST /api/request-logs/{id}/messages: a message of
+// the operator's own, written into the open connection of an entry.
+func (h Handler) SendMessage(w http.ResponseWriter, r *http.Request) error {
+	var in SendMessageRequest
+	if err := response.Decode(r, &in); err != nil {
+		return err
+	}
+
+	dir := proxy.WSDirection(in.Direction)
+	if dir != proxy.WSOut && dir != proxy.WSIn {
+		return response.BadRequest("direction must be out, to the server, or in, to the client")
+	}
+
+	op, payload := wsframe.Text, []byte(in.Payload)
+
+	if in.Base64 {
+		data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.Payload))
+		if err != nil {
+			return response.BadRequest("the payload is not base64")
+		}
+
+		op, payload = wsframe.Binary, data
+	}
+
+	if h.Sockets == nil {
+		return mapErr(proxy.ErrNoWebSocket)
+	}
+
+	if err := h.Sockets.SendWebSocket(r.Context(), r.PathValue("id"), dir, op, payload); err != nil {
+		return mapErr(err)
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 
 	return nil
 }
@@ -567,6 +616,10 @@ func mapErr(err error) error {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return response.NotFound("request log entry not found")
+	case errors.Is(err, proxy.ErrNoWebSocket):
+		return response.Conflict("the connection is not open")
+	case errors.Is(err, proxy.ErrWebSocketBusy):
+		return response.Conflict("a message is still on its way through, try again")
 	case errors.Is(err, ErrMessageNotFound):
 		return response.NotFound("message not found")
 	case errors.Is(err, project.ErrNoActiveProject):

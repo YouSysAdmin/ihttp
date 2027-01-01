@@ -295,6 +295,11 @@ open.
 `Sec-WebSocket-Extensions` is stripped from the handshake so no
 compression is negotiated and messages stay readable.
 
+**Send a message** in that tab writes one of your own into the open
+connection, to the server or to the client. [Rules](rules.md) can change
+messages and the [intercept](intercept.md) can hold them. What was
+`edited`, `dropped` or `injected` is marked.
+
 **HTTP/2** reaches the client inside the CONNECT tunnel when it offers
 it. In the log `req.proto` is what the client spoke and `res.proto` what
 the upstream spoke - they are often different, and that is the point of

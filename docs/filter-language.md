@@ -133,6 +133,18 @@ Empty for an exchange that never upgraded.
 | `ws.subprotocol` | the subprotocol the server chose     |
 | `ws.closeCode`   | 1000, 1001, ... once it closed       |
 
+The **message filter** of the [intercept](intercept.md) asks about one
+message and not about a connection, and has fields of its own. They work
+there alone, beside the `req.*` fields of the request that opened the
+connection.
+
+|                |                                          |
+|----------------|------------------------------------------|
+| `ws.direction` | `out` from the client, `in` from the server |
+| `ws.opcode`    | `text` or `binary`                       |
+| `ws.payload`   | the message itself                       |
+| `ws.size`      | the message in bytes                     |
+
 ## GraphQL fields
 
 Read from the body, since GraphQL over HTTP is one POST to one path.

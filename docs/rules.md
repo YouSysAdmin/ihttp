@@ -156,6 +156,25 @@ before it, which is why it works on a **streamed** body too: an event
 stream can be made to trickle. A delay cannot do that, because by then
 the frames are already going out.
 
+### Change WebSocket messages
+
+|                         |                                                                |
+|-------------------------|----------------------------------------------------------------|
+| **Replace in messages** | ordered regular expressions with groups                        |
+| **Drop messages**       | take them out on their way. The other side is not told         |
+| **Delay messages**      | pass them on later. The ones behind wait too, so order is kept |
+
+The method, URL and filter pick the **connection**, by the request that
+opened it. The direction and, for drop and delay, a pattern pick the
+messages. A rule changed while a connection is open applies to its next
+message, and the counting above counts messages.
+
+Text and binary messages are changed. Pings, pongs and the close are
+not, and go past a delayed message. A message larger than
+`--max-body-mb` and a compressed one (`--ws-extensions`) pass untouched.
+
+In the **Messages** tab such a message is marked `edited` or `dropped`.
+
 ## Replay a recording
 
 **Answer from the log** gives a request the response the same request

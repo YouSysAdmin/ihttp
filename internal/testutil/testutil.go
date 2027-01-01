@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -127,7 +128,10 @@ func New(t *testing.T, opts ...Option) *Stack {
 		opt(&o)
 	}
 
-	log := slog.New(slog.NewTextHandler(testWriter{t}, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	out := &testWriter{t: t}
+	t.Cleanup(out.stop)
+
+	log := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	db, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "ihttp.db"))
 	if err != nil {
@@ -229,8 +233,8 @@ func New(t *testing.T, opts ...Option) *Stack {
 	consoleSrv := httptest.NewServer(server.New("", server.Deps{
 		Projects: projects, ReqLogs: logs, Intercept: interceptor, Sender: sending, Automation: automating,
 		Transfer: transferring, Schemas: schemas, Upstreams: ways, Instance: settings, Rules: ruleHook,
-		Info: server.Info{ProxyAddr: proxySrv.Listener.Addr().String()},
-		CA:   ca, Bus: bus, Logger: log,
+		Sockets: mitm, Info: server.Info{ProxyAddr: proxySrv.Listener.Addr().String()},
+		CA: ca, Bus: bus, Logger: log,
 	}).Handler)
 	t.Cleanup(consoleSrv.Close)
 
@@ -360,12 +364,29 @@ func Eventually(t testing.TB, timeout time.Duration, cond func() bool, msg strin
 	}
 }
 
+// testWriter logs to the test until it ends. A connection the test left
+// open ends a little later, and has nobody to tell by then.
 type testWriter struct {
 	t *testing.T
+
+	mu   sync.Mutex
+	over bool
 }
 
-func (w testWriter) Write(p []byte) (int, error) {
-	w.t.Log(string(p))
+func (w *testWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if !w.over {
+		w.t.Log(string(p))
+	}
 
 	return len(p), nil
+}
+
+func (w *testWriter) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.over = true
 }

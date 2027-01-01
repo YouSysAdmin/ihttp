@@ -107,6 +107,13 @@ type Message struct {
 	CloseCode        int          `json:"close_code,omitzero"`
 	CloseReason      string       `json:"close_reason,omitempty"`
 
+	// What the proxy did to it: Edited went on with this payload instead
+	// of its own, Dropped was not passed on, Injected was written from
+	// the console and came from neither side.
+	Edited   bool `json:"edited,omitzero"`
+	Dropped  bool `json:"dropped,omitzero"`
+	Injected bool `json:"injected,omitzero"`
+
 	// Derived on read, see Annotate. Not stored.
 	PayloadBinary bool `json:"payload_binary"`
 	PayloadSize   int  `json:"payload_size"`
@@ -133,6 +140,9 @@ type MessageSummary struct {
 	Compressed  bool      `json:"compressed,omitzero"`
 	CloseCode   int       `json:"close_code,omitzero"`
 	CloseReason string    `json:"close_reason,omitempty"`
+	Edited      bool      `json:"edited,omitzero"`
+	Dropped     bool      `json:"dropped,omitzero"`
+	Injected    bool      `json:"injected,omitzero"`
 }
 
 // PreviewLen bounds the preview of a text message in the list.
@@ -152,6 +162,9 @@ func (m Message) Summarize() MessageSummary {
 		Compressed:  m.Compressed,
 		CloseCode:   m.CloseCode,
 		CloseReason: m.CloseReason,
+		Edited:      m.Edited,
+		Dropped:     m.Dropped,
+		Injected:    m.Injected,
 	}
 
 	// A text, ping or pong payload reads as text. A close carries a code

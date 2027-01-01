@@ -77,10 +77,10 @@ func (s *Service) WSOpened(ex *proxy.Exchange, subprotocol string) {
 
 // WSMessage implements proxy.WebSocketHook. It never blocks the relay: a
 // full queue or a connection over the cap counts a drop instead.
-func (s *Service) WSMessage(ex *proxy.Exchange, m *proxy.WSMessage) (*proxy.WSMessage, error) {
+func (s *Service) WSMessage(ex *proxy.Exchange, m *proxy.WSMessage) {
 	rec := s.recorder(ex.ID)
 	if rec == nil {
-		return nil, nil
+		return
 	}
 
 	rec.mu.Lock()
@@ -89,7 +89,7 @@ func (s *Service) WSMessage(ex *proxy.Exchange, m *proxy.WSMessage) (*proxy.WSMe
 	if rec.count >= MaxWSMessages {
 		rec.dropped++
 
-		return nil, nil
+		return
 	}
 
 	stored := reqlog.Message{
@@ -106,6 +106,9 @@ func (s *Service) WSMessage(ex *proxy.Exchange, m *proxy.WSMessage) (*proxy.WSMe
 		Compressed:       m.Compressed,
 		CloseCode:        m.CloseCode,
 		CloseReason:      m.CloseReason,
+		Edited:           m.Edited,
+		Dropped:          m.Dropped,
+		Injected:         m.Injected,
 	}
 
 	select {
@@ -114,8 +117,6 @@ func (s *Service) WSMessage(ex *proxy.Exchange, m *proxy.WSMessage) (*proxy.WSMe
 	default:
 		rec.dropped++
 	}
-
-	return nil, nil
 }
 
 // WSClosed implements proxy.WebSocketHook. The queue is drained, the

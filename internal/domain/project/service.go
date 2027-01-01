@@ -32,6 +32,7 @@ type Active struct {
 	// The intercept filters, nil where the setting is empty.
 	InterceptRequest  filter.Expr
 	InterceptResponse filter.Expr
+	InterceptMessage  filter.Expr
 
 	// LogIgnore is the request log's ignore filter, nil when empty.
 	LogIgnore filter.Expr
@@ -450,6 +451,11 @@ func Compile(p project.Project) (*Active, error) {
 		return nil, fmt.Errorf("response filter: %w", err)
 	}
 
+	msgFilter, err := compileFilterFor(p.Settings.Intercept.MessageFilter, filter.MessageSubject{})
+	if err != nil {
+		return nil, fmt.Errorf("message filter: %w", err)
+	}
+
 	ignore, err := compileFilter(p.Settings.RequestLog.IgnoreFilter)
 	if err != nil {
 		return nil, fmt.Errorf("ignore filter: %w", err)
@@ -508,6 +514,7 @@ func Compile(p project.Project) (*Active, error) {
 		Scope:             sc,
 		InterceptRequest:  reqFilter,
 		InterceptResponse: resFilter,
+		InterceptMessage:  msgFilter,
 		LogIgnore:         ignore,
 		Rules:             compiledRules,
 		NoDecrypt:         noDecrypt,
@@ -612,6 +619,11 @@ func checkViews(views []project.View) error {
 // surface every time the filter ran instead of once, here, when it was
 // saved.
 func compileFilter(src string) (filter.Expr, error) {
+	return compileFilterFor(src, filter.HTTPSubject{})
+}
+
+// compileFilterFor is compileFilter for a query over another subject.
+func compileFilterFor(src string, vocabulary filter.Subject) (filter.Expr, error) {
 	if strings.TrimSpace(src) == "" {
 		return nil, nil
 	}
@@ -623,7 +635,7 @@ func compileFilter(src string) (filter.Expr, error) {
 
 	// A zero subject is the vocabulary: it answers every key the real
 	// one does, and nothing else.
-	if err := filter.Validate(expr, filter.HTTPSubject{}); err != nil {
+	if err := filter.Validate(expr, vocabulary); err != nil {
 		return nil, err
 	}
 

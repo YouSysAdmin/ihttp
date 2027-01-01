@@ -39,6 +39,7 @@ export const useInterceptStore = defineStore('intercept', () => {
     const events = useEventsStore()
     events.on('intercept.request', (item: InterceptItem) => upsert(item))
     events.on('intercept.response', (item: InterceptItem) => upsert(item))
+    events.on('intercept.message', (item: InterceptItem) => upsert(item))
     events.on('intercept.done', (d: { id: string; kind: string }) => remove(d.id, d.kind))
     // A reconnect may have missed a done event, so resync on every hello.
     events.on('hello', () => void fetchAll())

@@ -178,8 +178,10 @@ func (p *parser) parseTerm(key token) (Expr, error) {
 		return Compare{Op: OpIn, Key: Normalize(key.text), Values: values}, nil
 	}
 
+	// After a comparison a value is due, so a word that is an operator
+	// elsewhere is that word here: ws.direction = in.
 	val := p.advance()
-	if val.kind != tokString {
+	if val.kind != tokString && (val.op != OpIn && val.op != OpContains && val.op != OpExists || val.kind != tokOp) {
 		return nil, fmt.Errorf("%w: %s needs a value at %d", ErrInvalid, next.text, next.pos)
 	}
 

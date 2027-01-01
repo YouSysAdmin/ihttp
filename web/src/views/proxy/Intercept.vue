@@ -6,19 +6,23 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { interceptApi } from '../../api/intercept'
 import { projectsApi } from '../../api/projects'
 import { apiErrorMessage } from '../../api/client'
-import type { Header, InterceptItem } from '../../api/types'
+import type { Header, InterceptItem, InterceptKind } from '../../api/types'
 import { METHODS } from '../../api/types'
 import { useInterceptStore } from '../../stores/intercept'
 import { useProjectStore } from '../../stores/project'
 import { useNotificationStore } from '../../stores/notification'
 import { useRouteSelection } from '../../composables/useRouteSelection'
 import { useShortcuts } from '../../composables/useShortcuts'
+import { bodyLanguage } from '../../composables/http'
+import { humanSize } from '../../composables/humanSize'
 import PageHeader from '../../components/PageHeader.vue'
 import ProjectGate from '../../components/ProjectGate.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ListRow from '../../components/ListRow.vue'
 import TabStrip, { type TabItem } from '../../components/TabStrip.vue'
 import MessageEditor from '../../components/MessageEditor.vue'
+import BodyView from '../../components/BodyView.vue'
+import CodeEditor from '../../components/CodeEditor.vue'
 import Notice from '../../components/Notice.vue'
 import FormDialog from '../../components/FormDialog.vue'
 import FormField from '../../components/FormField.vue'
@@ -40,7 +44,8 @@ const nothingEnabled = computed(
   () =>
     intercept.value !== null &&
     !intercept.value.requests_enabled &&
-    !intercept.value.responses_enabled,
+    !intercept.value.responses_enabled &&
+    !intercept.value.messages_enabled,
 )
 
 // The editable copy. Rebuilt when the selection changes, never while
@@ -56,11 +61,33 @@ const busy = ref(false)
 
 // A binary body is shown and passed through untouched: the JSON copy has
 // been coerced to text and editing it would corrupt the bytes.
-const binary = computed(() =>
-  item.value?.kind === 'request'
-    ? !!item.value.request.body_binary
-    : !!item.value?.response?.body_binary,
-)
+const binary = computed(() => {
+  const it = item.value
+  if (it?.kind === 'message') return !!it.message?.payload_binary
+  return it?.kind === 'request' ? !!it.request.body_binary : !!it?.response?.body_binary
+})
+
+const WAITING: Record<InterceptKind, string> = {
+  request: 'waiting to be sent',
+  response: 'waiting to be returned',
+  message: 'waiting to be passed on',
+}
+
+const HELD: Record<InterceptKind, string> = {
+  request: 'Request held',
+  response: 'Response held',
+  message: 'Message held',
+}
+
+// Which way a held message goes, as the log's message list shows it.
+function arrow(it: InterceptItem): string {
+  return it.message?.direction === 'in' ? 'to the client' : 'to the server'
+}
+
+function badgeOf(it: InterceptItem): string {
+  if (it.kind === 'request') return 'request'
+  return it.kind === 'message' ? 'message' : ''
+}
 const rawUrl = computed(() =>
   item.value ? `/api/intercept/items/${item.value.id}/body/${item.value.kind}` : '',
 )
@@ -78,6 +105,8 @@ function loadEditor(it: InterceptItem | null) {
     statusText.value = it.response.status
     headers.value = it.response.headers.map((h) => ({ ...h }))
     body.value = it.response.body
+  } else if (it.message) {
+    body.value = it.message.payload
   }
 }
 
@@ -115,6 +144,8 @@ async function forward() {
         body: binary.value ? null : body.value,
         intercept_response: holdResponse.value === 'default' ? null : holdResponse.value === 'yes',
       })
+    } else if (item.value.kind === 'message') {
+      await interceptApi.forwardMessage(item.value.id, binary.value ? null : body.value)
     } else {
       await interceptApi.forwardResponse(item.value.id, {
         status_code: Number(statusCode.value),
@@ -135,6 +166,7 @@ async function drop() {
   busy.value = true
   try {
     if (item.value.kind === 'request') await interceptApi.dropRequest(item.value.id)
+    else if (item.value.kind === 'message') await interceptApi.dropMessage(item.value.id)
     else await interceptApi.dropResponse(item.value.id)
   } catch (e) {
     notify.error(apiErrorMessage(e, 'Failed to drop'))
@@ -192,10 +224,11 @@ const helpFor = ref<string>('request')
 const helpTabs: TabItem[] = [
   { id: 'request', label: 'Request fields' },
   { id: 'response', label: 'Response fields' },
+  { id: 'message', label: 'Message fields' },
 ]
-const helpSubject = computed(() => (helpFor.value === 'response' ? 'response' : 'request'))
+const helpSubject = computed(() => helpFor.value as InterceptKind)
 
-const filterForm = ref({ request_filter: '', response_filter: '' })
+const filterForm = ref({ request_filter: '', response_filter: '', message_filter: '' })
 const filterError = ref('')
 const savingFilters = ref(false)
 
@@ -203,6 +236,7 @@ function openFilters() {
   filterForm.value = {
     request_filter: intercept.value?.request_filter ?? '',
     response_filter: intercept.value?.response_filter ?? '',
+    message_filter: intercept.value?.message_filter ?? '',
   }
   filterError.value = ''
   showFilters.value = true
@@ -225,10 +259,18 @@ async function saveFilters() {
 }
 
 const filtersSet = computed(
-  () => !!(intercept.value?.request_filter || intercept.value?.response_filter),
+  () =>
+    !!(
+      intercept.value?.request_filter ||
+      intercept.value?.response_filter ||
+      intercept.value?.message_filter
+    ),
 )
 
-async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event) {
+async function toggle(
+  which: 'requests_enabled' | 'responses_enabled' | 'messages_enabled',
+  ev: Event,
+) {
   if (!intercept.value) return
   const box = ev.target as HTMLInputElement
   try {
@@ -264,6 +306,14 @@ async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event
             @change="toggle('responses_enabled', $event)"
           />
           Hold responses
+        </label>
+        <label class="checkbox-label" title="The messages of WebSocket connections, both ways">
+          <input
+            type="checkbox"
+            :checked="intercept.messages_enabled"
+            @change="toggle('messages_enabled', $event)"
+          />
+          Hold messages
         </label>
       </template>
       <button class="btn btn-secondary" :disabled="!intercept" @click="openFilters">
@@ -308,6 +358,18 @@ async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event
           @focus="helpFor = 'response'"
         ></textarea>
       </FormField>
+      <FormField
+        label="Message filter"
+        hint="Decides which WebSocket messages wait for you. The ones behind a held message wait too, so they arrive in order."
+      >
+        <textarea
+          v-model="filterForm.message_filter"
+          class="form-textarea form-textarea--filter"
+          placeholder="ws.direction = out AND ws.payload contains order"
+          spellcheck="false"
+          @focus="helpFor = 'message'"
+        ></textarea>
+      </FormField>
 
       <FilterHelpBox :subject="helpSubject">
         <TabStrip v-model="helpFor" :tabs="helpTabs" />
@@ -319,8 +381,8 @@ async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event
     <template v-else>
       <Notice v-if="nothingEnabled && queue.items.length === 0" kind="info" class="mb-4">
         <p>
-          Nothing is held right now. Switch on requests or responses above, and set a filter to hold
-          only what matters.
+          Nothing is held right now. Switch on requests, responses or WebSocket messages above, and
+          set a filter to hold only what matters.
         </p>
       </Notice>
 
@@ -329,7 +391,7 @@ async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event
           <EmptyState
             v-if="queue.items.length === 0"
             title="Nothing waiting"
-            text="A held request or response appears here the moment the proxy sees it."
+            text="A held request, response or message appears here the moment the proxy sees it."
           />
           <ListRow
             v-for="it in queue.items"
@@ -339,15 +401,14 @@ async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event
             :url="it.request.url"
             :time="it.received_at"
             :status-code="it.kind === 'response' ? it.response?.status_code : undefined"
-            :badge="it.kind === 'request' ? 'request' : ''"
+            :badge="badgeOf(it)"
             badge-kind="warning"
             :selected="it.id === selectedId"
             @select="select(it.id)"
           >
             <template #meta>
-              <span>{{
-                it.kind === 'request' ? 'waiting to be sent' : 'waiting to be returned'
-              }}</span>
+              <span>{{ WAITING[it.kind] }}</span>
+              <span v-if="it.message">{{ arrow(it) }}</span>
             </template>
           </ListRow>
         </div>
@@ -360,8 +421,11 @@ async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event
           />
           <div v-else class="exchange">
             <div class="exchange-head exchange-head--bar">
-              <span class="badge" :class="item.kind === 'request' ? 'badge-warning' : 'badge-info'">
-                {{ item.kind === 'request' ? 'Request held' : 'Response held' }}
+              <span
+                class="badge"
+                :class="item.kind === 'response' ? 'badge-info' : 'badge-warning'"
+              >
+                {{ HELD[item.kind] }}
               </span>
               <span class="exchange-url code-font truncate" :title="item.request.url">
                 {{ item.request.method }} {{ item.request.url }}
@@ -391,6 +455,26 @@ async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event
                   <option value="no">Response: let it through</option>
                 </select>
               </template>
+              <template v-else-if="item.message">
+                <label class="form-label">
+                  {{ item.message.opcode }} message {{ arrow(item) }},
+                  {{ humanSize(item.message.payload_size) }}
+                </label>
+                <BodyView
+                  v-if="binary"
+                  :body="body"
+                  content-type="application/octet-stream"
+                  binary
+                  :raw-url="rawUrl"
+                />
+                <CodeEditor
+                  v-else
+                  :key="item.id"
+                  v-model="body"
+                  :language="bodyLanguage(undefined, item.message.payload)"
+                  placeholder="Empty message"
+                />
+              </template>
               <template v-else>
                 <div class="editor-line">
                   <input
@@ -409,6 +493,7 @@ async function toggle(which: 'requests_enabled' | 'responses_enabled', ev: Event
               </template>
 
               <MessageEditor
+                v-if="item.kind !== 'message'"
                 v-model:headers="headers"
                 v-model:body="body"
                 :binary="binary"

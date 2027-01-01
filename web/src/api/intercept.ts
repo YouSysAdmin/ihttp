@@ -26,4 +26,8 @@ export const interceptApi = {
   forwardResponse: (id: string, body?: ForwardResponseBody) =>
     api.post(`/intercept/responses/${id}/forward`, body ?? {}),
   dropResponse: (id: string) => api.post(`/intercept/responses/${id}/drop`),
+  // payload null passes the message on as it came.
+  forwardMessage: (id: string, payload: string | null) =>
+    api.post(`/intercept/messages/${id}/forward`, { payload }),
+  dropMessage: (id: string) => api.post(`/intercept/messages/${id}/drop`),
 }

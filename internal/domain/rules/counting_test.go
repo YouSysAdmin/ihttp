@@ -277,10 +277,14 @@ func TestReplayAnswersFromTheLog(t *testing.T) {
 
 func TestNewRulesAreChecked(t *testing.T) {
 	for name, r := range map[string]project.Rule{
-		"negative count":   {Every: -1, Action: project.RuleAction{Type: project.ActionBlock}},
-		"rule about rules": {Filter: "req.rule = x", Action: project.RuleAction{Type: project.ActionBlock}},
-		"replay query":     {Action: project.RuleAction{Type: project.ActionReplay, Query: "req.nope = 1"}},
-		"broken query":     {Action: project.RuleAction{Type: project.ActionReplay, Query: "(req.method"}},
+		"negative count":     {Every: -1, Action: project.RuleAction{Type: project.ActionBlock}},
+		"rule about rules":   {Filter: "req.rule = x", Action: project.RuleAction{Type: project.ActionBlock}},
+		"replay query":       {Action: project.RuleAction{Type: project.ActionReplay, Query: "req.nope = 1"}},
+		"broken query":       {Action: project.RuleAction{Type: project.ActionReplay, Query: "(req.method"}},
+		"direction":          {Action: project.RuleAction{Type: project.ActionWSDrop, Direction: "up"}},
+		"message pattern":    {Action: project.RuleAction{Type: project.ActionWSDrop, Pattern: "("}},
+		"nothing to replace": {Action: project.RuleAction{Type: project.ActionWSReplace}},
+		"no delay":           {Action: project.RuleAction{Type: project.ActionWSDelay}},
 	} {
 		if _, err := rules.Compile([]project.Rule{r}); err == nil {
 			t.Errorf("%s: accepted", name)

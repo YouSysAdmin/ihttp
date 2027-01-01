@@ -6,7 +6,9 @@ import { ref } from 'vue'
 import FilterHelp from './FilterHelp.vue'
 import { getIcon } from '../layouts/icons'
 
-withDefaults(defineProps<{ subject?: 'log' | 'request' | 'response' }>(), { subject: 'log' })
+withDefaults(defineProps<{ subject?: 'log' | 'request' | 'response' | 'message' }>(), {
+  subject: 'log',
+})
 
 const open = ref(false)
 </script>

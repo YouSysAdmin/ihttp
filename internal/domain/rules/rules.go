@@ -135,7 +135,7 @@ func compileOne(r project.Rule) (Compiled, error) {
 		default:
 			return c, fmt.Errorf("rewrite url needs a pattern or a URL match")
 		}
-	case project.ActionReplaceBody, project.ActionReplaceRequestBody:
+	case project.ActionReplaceBody, project.ActionReplaceRequestBody, project.ActionWSReplace:
 		if len(a.Replacements) == 0 {
 			return c, fmt.Errorf("%s needs at least one replacement", a.Type)
 		}
@@ -167,7 +167,7 @@ func compileOne(r project.Rule) (Compiled, error) {
 		if a.Status < 100 || a.Status > 599 {
 			return c, fmt.Errorf("status %d is not an HTTP status", a.Status)
 		}
-	case project.ActionDelay, project.ActionDelayResponse:
+	case project.ActionDelay, project.ActionDelayResponse, project.ActionWSDelay:
 		if a.DelayMS <= 0 {
 			return c, fmt.Errorf("%s needs a positive number of milliseconds", a.Type)
 		}
@@ -211,9 +211,28 @@ func compileOne(r project.Rule) (Compiled, error) {
 		if err != nil && strings.TrimSpace(a.Query) != "" {
 			return c, fmt.Errorf("replay: %w", err)
 		}
-	case project.ActionAllowCORS:
+	case project.ActionAllowCORS, project.ActionWSDrop:
 	default:
 		return c, fmt.Errorf("unknown action %q", a.Type)
+	}
+
+	if !a.Type.OnWebSocket() {
+		return c, nil
+	}
+
+	switch a.Direction {
+	case "", "in", "out":
+	default:
+		return c, fmt.Errorf("direction is in, out or empty for both, not %q", a.Direction)
+	}
+
+	if a.Pattern != "" {
+		re, err := regexp.Compile(a.Pattern)
+		if err != nil {
+			return c, fmt.Errorf("pattern: %w", err)
+		}
+
+		c.pattern = re
 	}
 
 	return c, nil

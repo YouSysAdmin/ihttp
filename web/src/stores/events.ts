@@ -85,6 +85,7 @@ const KNOWN_TYPES = [
   'reqlog.cleared',
   'intercept.request',
   'intercept.response',
+  'intercept.message',
   'intercept.done',
   'sender.saved',
   'sender.sent',

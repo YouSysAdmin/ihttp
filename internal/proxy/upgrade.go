@@ -107,7 +107,7 @@ func (p *Proxy) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 	ex := ExchangeFromContext(res.Request.Context())
 	subprotocol := res.Header.Get("Sec-WebSocket-Protocol")
 
-	relay := newWSRelay(p, ex, p.maxBody)
+	relay := newWSRelay(p, ex, res.Request, client, back, p.maxBody)
 
 	p.log.Debug("proxy: websocket opened", "id", ex.ID, "url", r.URL.String(), "subprotocol", subprotocol)
 
@@ -115,7 +115,9 @@ func (p *Proxy) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 		h.WSOpened(ex, subprotocol)
 	}
 
+	p.relays.Store(ex.ID, relay)
 	code, reason, err := relay.run(client, back)
+	p.relays.Delete(ex.ID)
 
 	for _, h := range relay.hooks {
 		h.WSClosed(ex, code, reason, err)
@@ -125,13 +127,13 @@ func (p *Proxy) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 		"open_for", time.Since(ex.Started).Round(time.Millisecond), "err", err)
 }
 
-// wsHooks picks the hooks that want messages.
-func (p *Proxy) wsHooks() []WebSocketHook {
-	var out []WebSocketHook
+// hooksAs picks the hooks that are also a T, in their order.
+func hooksAs[T any](p *Proxy) []T {
+	var out []T
 
 	for _, h := range p.hooks {
-		if wh, ok := h.(WebSocketHook); ok {
-			out = append(out, wh)
+		if t, ok := h.(T); ok {
+			out = append(out, t)
 		}
 	}
 

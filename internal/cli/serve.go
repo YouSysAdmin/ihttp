@@ -352,6 +352,7 @@ func runServe(ctx context.Context, o serveOptions) error {
 		Upstreams: ways,
 		Instance:  instance.NewService(instance.NewStore(db), log.With("svc", "instance")),
 		Rules:     ruleHook,
+		Sockets:   mitm,
 	})
 
 	errs := make(chan error, 2)

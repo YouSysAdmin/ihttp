@@ -148,6 +148,12 @@ type InterceptSettings struct {
 	ResponsesEnabled bool   `json:"responses_enabled"`
 	RequestFilter    string `json:"request_filter"`
 	ResponseFilter   string `json:"response_filter"`
+
+	// MessagesEnabled holds the text and binary messages of WebSocket
+	// connections, in both directions. MessageFilter is a query over the
+	// message and the handshake of its connection.
+	MessagesEnabled bool   `json:"messages_enabled,omitzero"`
+	MessageFilter   string `json:"message_filter,omitempty"`
 }
 
 // ScopeRule is one way a request may be in scope. Every field is a
@@ -279,7 +285,29 @@ const (
 	// Strict refuses a request with no recording, which otherwise goes to
 	// the backend.
 	ActionReplay RuleActionType = "replay"
+
+	// The WebSocket actions. They act on the text and binary messages of
+	// a connection, and the rule's URL, method and filter select it by
+	// its handshake. Direction keeps to one way.
+	//
+	// ActionWSReplace applies Replacements to a message, ActionWSDrop
+	// does not pass it on, ActionWSDelay passes it on DelayMS later.
+	// Pattern, for the last two, keeps to the messages it matches.
+	ActionWSReplace RuleActionType = "ws_replace"
+	ActionWSDrop    RuleActionType = "ws_drop"
+	ActionWSDelay   RuleActionType = "ws_delay"
 )
+
+// OnWebSocket reports an action that works on the messages of a
+// connection rather than on an exchange.
+func (t RuleActionType) OnWebSocket() bool {
+	switch t {
+	case ActionWSReplace, ActionWSDrop, ActionWSDelay:
+		return true
+	default:
+		return false
+	}
+}
 
 // Header is one header of a rule action: a name and value for the mock
 // and the set actions, a name alone for the remove actions.
@@ -327,7 +355,7 @@ type RuleAction struct {
 	// Replacements for the body actions, applied in order.
 	Replacements []Replacement `json:"replacements,omitempty"`
 
-	// Delay and delay_response.
+	// Delay, delay_response and ws_delay.
 	DelayMS int `json:"delay_ms,omitzero"`
 
 	// Throttle: bytes a second the response body is paced at.
@@ -345,6 +373,10 @@ type RuleAction struct {
 	// request with no recording is refused.
 	Query  string `json:"query,omitempty"`
 	Strict bool   `json:"strict,omitzero"`
+
+	// The WebSocket actions: "out" for what the client sends, "in" for
+	// what it receives, empty for both.
+	Direction string `json:"direction,omitempty"`
 }
 
 // Normalize moves the single header or replacement of an older rule into
@@ -359,7 +391,7 @@ func (a *RuleAction) Normalize() {
 		}
 
 		a.Header, a.Value = "", ""
-	case ActionReplaceBody, ActionReplaceRequestBody:
+	case ActionReplaceBody, ActionReplaceRequestBody, ActionWSReplace:
 		if a.Pattern != "" {
 			a.Replacements = append([]Replacement{{Pattern: a.Pattern, Replace: a.Replace}}, a.Replacements...)
 		}

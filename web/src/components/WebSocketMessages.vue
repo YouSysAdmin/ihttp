@@ -5,12 +5,15 @@
 // sits under the same row as Request and Response.
 import { computed, onMounted, ref, watch } from 'vue'
 import { reqlogsApi } from '../api/reqlogs'
+import { apiErrorMessage } from '../api/client'
 import type { WebSocketInfo, WsMessage, WsMessageSummary } from '../api/types'
 import { useLiveEvents } from '../composables/useLiveEvents'
 import { formatClock } from '../composables/formatDate'
 import { humanSize } from '../composables/humanSize'
 import BodyView from './BodyView.vue'
 import EmptyState from './EmptyState.vue'
+import FormDialog from './FormDialog.vue'
+import FormField from './FormField.vue'
 
 const props = defineProps<{
   entryId: string
@@ -94,9 +97,52 @@ useLiveEvents({
   },
 })
 
+// What the proxy did to a message, as a badge on its row.
+function mark(m: WsMessageSummary): string {
+  if (m.dropped) return 'dropped'
+  if (m.injected) return 'injected'
+  return m.edited ? 'edited' : ''
+}
+
+// A message of our own, to either side of the open connection.
+const showSend = ref(false)
+const outgoing = ref<{ direction: 'in' | 'out'; payload: string; base64: boolean }>({
+  direction: 'out',
+  payload: '',
+  base64: false,
+})
+const sendError = ref('')
+const sending = ref(false)
+
+// Starts from the message on show, which is usually the one to repeat.
+function openSend() {
+  const m = selected.value
+  sendError.value = ''
+
+  if (m && !m.payload_binary && !m.payload_truncated && m.opcode === 'text') {
+    outgoing.value = { direction: m.direction, payload: m.payload, base64: false }
+  }
+
+  showSend.value = true
+}
+
+async function sendMessage() {
+  sending.value = true
+  sendError.value = ''
+  try {
+    await reqlogsApi.sendMessage(props.entryId, outgoing.value)
+    showSend.value = false
+  } catch (e) {
+    sendError.value = apiErrorMessage(e, 'The message was not sent')
+  } finally {
+    sending.value = false
+  }
+}
+
 watch(
   () => props.entryId,
   () => {
+    showSend.value = false
     selected.value = null
     void load(true)
   },
@@ -110,6 +156,14 @@ onMounted(() => void load(true))
       <slot name="lead"></slot>
       <div class="strip-end">
         <span class="text-xs text-muted">{{ footer }}</span>
+        <button
+          v-if="!info?.closed_at"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          @click="openSend"
+        >
+          Send a message
+        </button>
       </div>
     </div>
 
@@ -139,7 +193,15 @@ onMounted(() => void load(true))
             m.preview ||
             (m.opcode === 'close' && m.close_code ? `${m.close_code} ${m.close_reason ?? ''}` : '')
           }}</span>
-          <span class="ws-meta">{{ humanSize(m.size) }}</span>
+          <span class="ws-meta">
+            <span
+              v-if="mark(m)"
+              class="badge"
+              :class="m.dropped ? 'badge-danger' : 'badge-warning'"
+              >{{ mark(m) }}</span
+            >
+            {{ humanSize(m.size) }}
+          </span>
           <span class="ws-meta">{{ formatClock(m.timestamp) }}</span>
         </button>
         <div v-if="more" class="list-more">
@@ -178,5 +240,38 @@ onMounted(() => void load(true))
         />
       </div>
     </div>
+
+    <FormDialog
+      v-if="showSend"
+      title="Send a message"
+      size="modal-w560"
+      submit-label="Send"
+      :error="sendError"
+      :saving="sending"
+      @close="showSend = false"
+      @submit="sendMessage"
+    >
+      <FormField label="To">
+        <select v-model="outgoing.direction" class="form-select">
+          <option value="out">The server, as if the client sent it</option>
+          <option value="in">The client, as if the server sent it</option>
+        </select>
+      </FormField>
+      <FormField
+        label="Message"
+        hint="Goes out as it is written here. Rules and holding do not apply to it."
+      >
+        <textarea
+          v-model="outgoing.payload"
+          class="form-textarea code-font"
+          rows="8"
+          spellcheck="false"
+        ></textarea>
+      </FormField>
+      <label class="checkbox-label">
+        <input v-model="outgoing.base64" type="checkbox" />
+        This is base64, send the bytes as a binary message
+      </label>
+    </FormDialog>
   </div>
 </template>

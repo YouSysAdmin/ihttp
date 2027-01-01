@@ -61,6 +61,9 @@ export interface InterceptSettings {
   responses_enabled: boolean
   request_filter: string
   response_filter: string
+  // The messages of WebSocket connections, both ways.
+  messages_enabled?: boolean
+  message_filter?: string
 }
 
 export type RuleActionType =
@@ -81,6 +84,9 @@ export type RuleActionType =
   | 'allow_cors'
   | 'capture'
   | 'replay'
+  | 'ws_replace'
+  | 'ws_drop'
+  | 'ws_delay'
 
 // One regular expression and what replaces its matches.
 export interface Replacement {
@@ -106,7 +112,7 @@ export interface RuleAction {
   pattern?: string
   replace?: string
   replacements?: Replacement[]
-  // Delay and delay_response.
+  // Delay, delay_response and ws_delay.
   delay_ms?: number
   // Throttle: bytes a second.
   rate_bps?: number
@@ -118,6 +124,9 @@ export interface RuleAction {
   // request with no recording is refused.
   query?: string
   strict?: boolean
+  // The ws_ actions: 'out' from the client, 'in' from the server, empty
+  // for both.
+  direction?: '' | 'in' | 'out'
 }
 
 // What a rule has done since it was last armed. Runtime state.
@@ -335,6 +344,11 @@ export interface WsMessageSummary {
   preview?: string
   truncated?: boolean
   compressed?: boolean
+  // What the proxy did to it: passed on changed, not passed on, or
+  // written from this console.
+  edited?: boolean
+  dropped?: boolean
+  injected?: boolean
   close_code?: number
   close_reason?: string
 }
@@ -386,7 +400,7 @@ export interface LogEntry {
   rules?: AppliedRule[]
 }
 
-export type InterceptKind = 'request' | 'response'
+export type InterceptKind = 'request' | 'response' | 'message'
 
 export interface InterceptRequest {
   method: string
@@ -408,12 +422,23 @@ export interface InterceptResponse {
   body_size: number
 }
 
+export interface InterceptMessage {
+  direction: 'in' | 'out'
+  opcode: string
+  payload: string
+  payload_binary: boolean
+  payload_size: number
+}
+
 export interface InterceptItem {
   id: string
   kind: InterceptKind
   received_at: string
   request: InterceptRequest
   response?: InterceptResponse
+  // A held WebSocket message, and the log entry of its connection.
+  message?: InterceptMessage
+  entry_id?: string
 }
 
 export interface SenderSummary {

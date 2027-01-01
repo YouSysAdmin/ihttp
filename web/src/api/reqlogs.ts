@@ -51,6 +51,10 @@ export const reqlogsApi = {
     }),
   message: (id: string, seq: number) =>
     api.get<{ message: WsMessage }>(`/request-logs/${id}/messages/${seq}`),
+  // Writes a message of our own into an open connection. With base64 the
+  // payload is bytes and goes as a binary message.
+  sendMessage: (id: string, m: { direction: 'in' | 'out'; payload: string; base64: boolean }) =>
+    api.post(`/request-logs/${id}/messages`, m),
 
   // The decode endpoint, as a path the body view fetches itself.
   grpcUrl: (id: string, side: 'request' | 'response') => `/api/request-logs/${id}/grpc/${side}`,

@@ -23,6 +23,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yousysadmin/ihttp/internal/core/certgen"
@@ -220,6 +221,9 @@ type Proxy struct {
 	// dropped when the overrides change.
 	transport *http.Transport
 	certs     *clientcert.Keeper
+
+	// relays are the WebSocket connections open now, by exchange id.
+	relays sync.Map
 }
 
 // New builds a Proxy that issues certificates from ca and runs hooks.

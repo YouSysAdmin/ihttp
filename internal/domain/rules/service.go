@@ -77,7 +77,9 @@ type matchedKey struct{}
 // is on the logged request and a delay still holds the answer back. The
 // first such answer wins.
 //
-// A rule that counts decides here, for both halves of the exchange.
+// A rule that counts decides here, for both halves of the exchange. The
+// WebSocket rules are not for an exchange and are asked about the
+// messages instead.
 func (s *Service) Request(req *http.Request) (*http.Request, error) {
 	var matched []Compiled
 
@@ -91,6 +93,12 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 	// Before anything is rewritten.
 	asked := *req.URL
 
+	if httpmsg.IsWebSocketUpgrade(req.Header) {
+		opened := req.Clone(req.Context())
+		opened.Body = http.NoBody
+		req = req.WithContext(context.WithValue(req.Context(), handshakeKey{}, opened))
+	}
+
 	for _, c := range compiled {
 		if c.Rule.Enabled && c.NeedsSubject() {
 			subject = s.subjectOf(req)
@@ -100,7 +108,7 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 	}
 
 	for _, c := range compiled {
-		if !c.Matches(req, subject) {
+		if c.Rule.Action.Type.OnWebSocket() || !c.Matches(req, subject) {
 			continue
 		}
 
@@ -145,10 +153,8 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 				s.log.Warn("rules: replace request body", "rule", c.Rule.Name, "err", err)
 			}
 		case project.ActionDelay:
-			select {
-			case <-time.After(time.Duration(a.DelayMS) * time.Millisecond):
-			case <-req.Context().Done():
-				return nil, req.Context().Err()
+			if err := wait(req.Context(), time.Duration(a.DelayMS)*time.Millisecond); err != nil {
+				return nil, err
 			}
 		case project.ActionMock:
 			if answer == nil {
@@ -236,10 +242,8 @@ func (s *Service) Response(res *http.Response) error {
 		case project.ActionAllowCORS:
 			allowCORS(res)
 		case project.ActionDelayResponse:
-			select {
-			case <-time.After(time.Duration(a.DelayMS) * time.Millisecond):
-			case <-ctx.Done():
-				return ctx.Err()
+			if err := wait(ctx, time.Duration(a.DelayMS)*time.Millisecond); err != nil {
+				return err
 			}
 		case project.ActionThrottle:
 			throttleBody(ex, a.RateBPS)

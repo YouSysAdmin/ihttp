@@ -48,6 +48,7 @@ type Service struct {
 	mu        sync.Mutex
 	requests  map[string]*pending[*http.Request]
 	responses map[string]*pending[*http.Response]
+	messages  map[string]*pending[*proxy.WSMessage]
 }
 
 // NewService builds a Service and hooks it to project changes: when
@@ -60,6 +61,7 @@ func NewService(projects *project.Service, bus *eventbus.Bus, log *slog.Logger) 
 		log:       log,
 		requests:  make(map[string]*pending[*http.Request]),
 		responses: make(map[string]*pending[*http.Response]),
+		messages:  make(map[string]*pending[*proxy.WSMessage]),
 	}
 
 	projects.Watch(s.onProjectChange)
@@ -76,6 +78,8 @@ func (s *Service) onProjectChange(prev, next *project.Active) {
 		!next.Project.Settings.Intercept.RequestsEnabled
 	releaseResponses := next == nil || next.Project.ID != prev.Project.ID ||
 		!next.Project.Settings.Intercept.ResponsesEnabled
+	releaseMessages := next == nil || next.Project.ID != prev.Project.ID ||
+		!next.Project.Settings.Intercept.MessagesEnabled
 
 	if releaseRequests {
 		s.releaseAllRequests()
@@ -83,6 +87,10 @@ func (s *Service) onProjectChange(prev, next *project.Active) {
 
 	if releaseResponses {
 		s.releaseAllResponses()
+	}
+
+	if releaseMessages {
+		s.releaseAllMessages()
 	}
 }
 
@@ -282,13 +290,17 @@ func (s *Service) Items() []Item {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	items := make([]Item, 0, len(s.requests)+len(s.responses))
+	items := make([]Item, 0, len(s.requests)+len(s.responses)+len(s.messages))
 
 	for _, p := range s.requests {
 		items = append(items, p.view)
 	}
 
 	for _, p := range s.responses {
+		items = append(items, p.view)
+	}
+
+	for _, p := range s.messages {
 		items = append(items, p.view)
 	}
 
@@ -309,6 +321,10 @@ func (s *Service) Item(id string) (Item, error) {
 	}
 
 	if p, ok := s.responses[id]; ok {
+		return p.view, nil
+	}
+
+	if p, ok := s.messages[id]; ok {
 		return p.view, nil
 	}
 
@@ -387,12 +403,7 @@ func (s *Service) ForwardRequest(id string, in *ForwardRequest) error {
 		out = out.WithContext(context.WithValue(out.Context(), responseKey{}, *in.InterceptResponse))
 	}
 
-	select {
-	case p.answer <- out:
-		return nil
-	case <-p.done:
-		return ErrGone
-	}
+	return p.reply(out)
 }
 
 // DropRequest refuses a waiting request. The client gets a 502.
@@ -405,12 +416,7 @@ func (s *Service) DropRequest(id string) error {
 		return ErrNotFound
 	}
 
-	select {
-	case p.answer <- nil:
-		return nil
-	case <-p.done:
-		return ErrGone
-	}
+	return p.reply(nil)
 }
 
 // ForwardResponse releases a waiting response as in describes it.
@@ -428,12 +434,7 @@ func (s *Service) ForwardResponse(id string, in *ForwardResponse) error {
 		out = in.apply(p.item)
 	}
 
-	select {
-	case p.answer <- out:
-		return nil
-	case <-p.done:
-		return ErrGone
-	}
+	return p.reply(out)
 }
 
 // DropResponse refuses a waiting response. The client gets a 502.
@@ -446,12 +447,7 @@ func (s *Service) DropResponse(id string) error {
 		return ErrNotFound
 	}
 
-	select {
-	case p.answer <- nil:
-		return nil
-	case <-p.done:
-		return ErrGone
-	}
+	return p.reply(nil)
 }
 
 func (s *Service) releaseAllRequests() {
@@ -460,10 +456,7 @@ func (s *Service) releaseAllRequests() {
 	s.mu.Unlock()
 
 	for _, p := range waiting {
-		select {
-		case p.answer <- p.item:
-		case <-p.done:
-		}
+		_ = p.reply(p.item)
 	}
 }
 
@@ -473,10 +466,7 @@ func (s *Service) releaseAllResponses() {
 	s.mu.Unlock()
 
 	for _, p := range waiting {
-		select {
-		case p.answer <- p.item:
-		case <-p.done:
-		}
+		_ = p.reply(p.item)
 	}
 }
 

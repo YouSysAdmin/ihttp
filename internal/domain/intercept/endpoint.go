@@ -2,9 +2,9 @@ package intercept
 
 import (
 	"errors"
-	"github.com/yousysadmin/ihttp/internal/core/filter"
 	"net/http"
 
+	"github.com/yousysadmin/ihttp/internal/core/filter"
 	"github.com/yousysadmin/ihttp/internal/core/response"
 	"github.com/yousysadmin/ihttp/internal/domain/reqlog"
 )
@@ -50,8 +50,14 @@ func (h Handler) Body(w http.ResponseWriter, r *http.Request) error {
 		}
 
 		reqlog.ServeBody(w, item.Response.Headers, item.Response.Body)
+	case "message":
+		if item.Message == nil {
+			return response.NotFound("this item is not a message")
+		}
+
+		reqlog.ServeBody(w, nil, item.Message.Payload)
 	default:
-		return response.NotFound("side must be request or response")
+		return response.NotFound("side must be request, response or message")
 	}
 
 	return nil
@@ -112,6 +118,37 @@ func (h Handler) ForwardResponse(w http.ResponseWriter, r *http.Request) error {
 // DropResponse handles POST /api/intercept/responses/{id}/drop.
 func (h Handler) DropResponse(w http.ResponseWriter, r *http.Request) error {
 	if err := h.Svc.DropResponse(r.PathValue("id")); err != nil {
+		return mapErr(err)
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+
+	return nil
+}
+
+// ForwardMessage handles POST /api/intercept/messages/{id}/forward.
+func (h Handler) ForwardMessage(w http.ResponseWriter, r *http.Request) error {
+	var in *ForwardMessage
+
+	if r.ContentLength != 0 {
+		in = new(ForwardMessage)
+		if err := response.Decode(r, in); err != nil {
+			return err
+		}
+	}
+
+	if err := h.Svc.ForwardMessage(r.PathValue("id"), in); err != nil {
+		return mapErr(err)
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+
+	return nil
+}
+
+// DropMessage handles POST /api/intercept/messages/{id}/drop.
+func (h Handler) DropMessage(w http.ResponseWriter, r *http.Request) error {
+	if err := h.Svc.DropMessage(r.PathValue("id")); err != nil {
 		return mapErr(err)
 	}
 

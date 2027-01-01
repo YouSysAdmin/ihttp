@@ -223,6 +223,21 @@ const ACTIONS: { type: RuleActionType; label: string; hint: string }[] = [
     label: 'Answer from the log',
     hint: 'Give a request the response the same request got when it was recorded. Import a HAR or record a session, and the whole scenario is there without its backend. A request recorded several times gets those responses in order, then the last one.',
   },
+  {
+    type: 'ws_replace',
+    label: 'WebSocket: replace in messages',
+    hint: 'Regular expressions over each text or binary message of the connections this rule matches.',
+  },
+  {
+    type: 'ws_drop',
+    label: 'WebSocket: drop messages',
+    hint: 'Take messages out on their way. The other side is not told.',
+  },
+  {
+    type: 'ws_delay',
+    label: 'WebSocket: delay messages',
+    hint: 'Pass messages on later. Their order stays, so the ones behind a late message are late as well.',
+  },
 ]
 
 function actionLabel(type: RuleActionType) {
@@ -251,7 +266,8 @@ const HEADER_ACTIONS: RuleActionType[] = [
   'remove_response_header',
 ]
 const REMOVE_ACTIONS: RuleActionType[] = ['remove_request_header', 'remove_response_header']
-const BODY_ACTIONS: RuleActionType[] = ['replace_body', 'replace_request_body']
+const BODY_ACTIONS: RuleActionType[] = ['replace_body', 'replace_request_body', 'ws_replace']
+const WS_ACTIONS: RuleActionType[] = ['ws_replace', 'ws_drop', 'ws_delay']
 
 // The editor. A copy of the rule, written back as a whole list on save.
 const showEditor = ref(false)
@@ -399,6 +415,7 @@ async function move(i: number, dir: -1 | 1) {
 const isHeaderAction = computed(() => HEADER_ACTIONS.includes(draft.value.action.type))
 const isRemoveAction = computed(() => REMOVE_ACTIONS.includes(draft.value.action.type))
 const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.type))
+const isWsAction = computed(() => WS_ACTIONS.includes(draft.value.action.type))
 </script>
 
 <template>
@@ -632,7 +649,7 @@ const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.typ
           />
         </FormField>
       </div>
-      <p v-if="(draft.every || draft.times) && !draft.method" class="form-hint mb-3">
+      <p v-if="(draft.every || draft.times) && !draft.method && !isWsAction" class="form-hint mb-3">
         Set a method too: a browser's preflight OPTIONS request matches the same URL and is counted.
       </p>
 
@@ -796,6 +813,32 @@ const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.typ
         </FormField>
       </template>
 
+      <template v-if="isWsAction">
+        <FormField label="Messages">
+          <select v-model="draft.action.direction" class="form-select">
+            <option :value="undefined">Both ways</option>
+            <option value="out">From the client to the server</option>
+            <option value="in">From the server to the client</option>
+          </select>
+        </FormField>
+        <FormField
+          v-if="draft.action.type !== 'ws_replace'"
+          label="Only messages that match"
+          hint="A regular expression over the message. Empty is every message."
+        >
+          <input
+            v-model="draft.action.pattern"
+            class="form-input code-font"
+            placeholder='"type":"typing"'
+            spellcheck="false"
+          />
+        </FormField>
+        <p class="form-hint mb-3">
+          The URL, method and filter above pick the connection, by the request that opened it. A
+          message larger than --max-body-mb passes untouched.
+        </p>
+      </template>
+
       <FormField v-if="draft.action.type === 'set_status'" label="Status">
         <input
           v-model.number="draft.action.status"
@@ -807,7 +850,7 @@ const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.typ
       </FormField>
 
       <FormField
-        v-if="draft.action.type === 'delay' || draft.action.type === 'delay_response'"
+        v-if="['delay', 'delay_response', 'ws_delay'].includes(draft.action.type)"
         label="Delay, milliseconds"
       >
         <input

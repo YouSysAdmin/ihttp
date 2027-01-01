@@ -41,6 +41,7 @@ type Deps struct {
 	Upstreams  *upstreams.Service
 	Instance   *instance.Service
 	Rules      *rules.Service
+	Sockets    reqlog.Sockets
 	CA         *certgen.Authority
 	Bus        *eventbus.Bus
 	Console    fs.FS
