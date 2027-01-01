@@ -9,6 +9,19 @@ arm64, a container image and a Homebrew cask:
 brew install --cask yousysadmin/apps/ihttp
 ```
 
+Or, on Linux and macOS, with the install script:
+
+```sh
+# Installs into ~/.local/bin by default
+curl -fsSL https://raw.githubusercontent.com/yousysadmin/ihttp/master/scripts/install.sh | sh
+
+# Another directory, a particular release
+curl -fsSL https://raw.githubusercontent.com/yousysadmin/ihttp/master/scripts/install.sh | sh -s -- -b ~/bin v0.5.3
+```
+
+It checks the archive against the release's `checksums.sha256` before
+installing. The directory has to be on your `PATH`.
+
 Or build it:
 
 ```sh
