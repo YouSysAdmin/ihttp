@@ -127,6 +127,7 @@ func registerRoutes(mux *http.ServeMux, d Deps, closing <-chan struct{}) {
 	mux.Handle("DELETE /api/sender/requests/{id}", h(s.Delete))
 	mux.Handle("POST /api/sender/requests/{id}/send", h(s.Send))
 	mux.Handle("POST /api/sender/clone/{logId}", h(s.Clone))
+	mux.Handle("POST /api/sender/parse-curl", h(s.ParseCurl))
 
 	f := automation.Handler{Svc: d.Automation}
 	mux.Handle("GET /api/automation/jobs", h(f.List))

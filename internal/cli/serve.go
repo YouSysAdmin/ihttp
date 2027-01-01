@@ -261,6 +261,7 @@ func runServe(ctx context.Context, o serveOptions) error {
 		UpstreamProxy:      upstreamProxy,
 		HostOverrides:      hostOverrides,
 		ClientCerts:        clientCerts,
+		Expand:             ruleHook.Expand,
 		Logger:             log.With("svc", "sender"),
 	})
 	automating := automation.NewService(automation.NewStore(db), projects, logs, bus, automation.Options{

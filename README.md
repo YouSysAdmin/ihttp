@@ -403,7 +403,8 @@ like real ones.
 ### Sender
 
 Tools > Sender is a request editor with a history. Write a request from
-scratch or take one from the log through Send to sender, edit any part,
+scratch, paste a `curl` command or take one from the log through Send to
+sender, edit any part, use captured values as `${name}`,
 pick HTTP/1.1 or HTTP/2, send it and read the answer beside it. Every
 send is kept, the history is searchable with the filter language, and a
 request copies out in any of the **Copy as** spellings.

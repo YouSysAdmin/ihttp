@@ -4,8 +4,9 @@
 // from the log lands here already filled in.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { senderApi } from '../../api/sender'
+import { rulesApi } from '../../api/rules'
 import { apiErrorMessage } from '../../api/client'
-import type { Header, SenderRequest, SenderSummary } from '../../api/types'
+import type { Header, RuleVar, SenderRequest, SenderSummary } from '../../api/types'
 import { METHODS, PROTOS } from '../../api/types'
 import { useProjectStore } from '../../stores/project'
 import { useNotificationStore } from '../../stores/notification'
@@ -27,6 +28,8 @@ import MessagePane from '../../components/MessagePane.vue'
 import CopyButton from '../../components/CopyButton.vue'
 import SnippetsDialog from '../../components/SnippetsDialog.vue'
 import CompareButtons from '../../components/CompareButtons.vue'
+import FormDialog from '../../components/FormDialog.vue'
+import FormField from '../../components/FormField.vue'
 
 const projects = useProjectStore()
 const notify = useNotificationStore()
@@ -186,6 +189,86 @@ async function send() {
   }
 }
 
+// A curl command becomes a request of its own, saved and not sent. It is
+// read on the server, which also writes them.
+const showCurl = ref(false)
+const curlText = ref('')
+const curlError = ref('')
+const importing = ref(false)
+
+const CURL = /^\s*(\$\s+)?curl(\.exe)?\s/i
+
+function openCurl(text = '') {
+  curlText.value = text
+  curlError.value = ''
+  showCurl.value = true
+}
+
+async function importCurl() {
+  if (importing.value) return
+  importing.value = true
+  curlError.value = ''
+  try {
+    const parsed = (await senderApi.parseCurl(curlText.value)).data
+    const res = await senderApi.save({
+      method: parsed.method,
+      url: parsed.url,
+      proto: parsed.proto || proto.value,
+      headers: parsed.headers ?? [],
+      body: parsed.body,
+    })
+    showCurl.value = false
+    select(res.data.request.id)
+    notify.success(
+      parsed.ignored?.length
+        ? `Request read. Left out: ${parsed.ignored.join(', ')}`
+        : 'Request read',
+    )
+  } catch (e) {
+    curlError.value = apiErrorMessage(e, 'The command was not understood')
+  } finally {
+    importing.value = false
+  }
+}
+
+// Pasted into the URL field it is clearly not a URL. One that cannot be
+// read opens the dialog with the reason.
+async function onPasteURL(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData('text') ?? ''
+  if (!CURL.test(text)) return
+
+  event.preventDefault()
+  openCurl(text)
+  await importCurl()
+}
+
+// The values ${name} stands for when the request is sent: what the
+// capture rules have read, and the built-ins.
+const BUILT_IN = ['uuid', 'timestamp', 'timestamp_ms', 'isotime', 'random']
+const captured = ref<RuleVar[]>([])
+
+async function loadCaptured() {
+  try {
+    captured.value = projects.active ? ((await rulesApi.variables()).data.variables ?? []) : []
+  } catch {
+    captured.value = []
+  }
+}
+
+// The names used here, and whether each has a value now. One without is
+// sent as it is written.
+const names = computed(() => {
+  const text = [url.value, body.value, ...headers.value.map((h) => h.value)].join('\n')
+  const used = new Set([...text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]!))
+
+  return [...used].map((name) => {
+    const value = captured.value.find((v) => v.name === name)?.value
+    const builtIn = BUILT_IN.includes(name)
+
+    return { text: '${' + name + '}', known: builtIn || value !== undefined, value }
+  })
+})
+
 async function removeCurrent() {
   if (!current.value) return
   const ok = await confirm({
@@ -225,6 +308,9 @@ useLiveEvents({
   'sender.sent': () => void load(),
   'sender.deleted': () => void load(),
   'sender.cleared': () => (requests.value = []),
+  'rules.captured': (v: RuleVar) => {
+    captured.value = [v, ...captured.value.filter((x) => x.name !== v.name)]
+  },
 })
 
 // On the first resolution honour a deep link that mounted before the
@@ -232,6 +318,7 @@ useLiveEvents({
 watch(
   () => projects.active?.id,
   (_id, prev) => {
+    void loadCaptured()
     if (prev === undefined) {
       void load()
       void loadCurrent(selectedId.value)
@@ -244,6 +331,7 @@ watch(
 
 onMounted(() => {
   void load()
+  void loadCaptured()
   void loadCurrent(selectedId.value)
 })
 
@@ -264,6 +352,7 @@ watch(selectedId, (id) => {
       >
         Clear history
       </button>
+      <button class="btn btn-secondary" :disabled="gated" @click="openCurl()">Paste curl</button>
       <button class="btn btn-primary" :disabled="gated" @click="startNew">New request</button>
     </PageHeader>
 
@@ -308,8 +397,9 @@ watch(selectedId, (id) => {
               <input
                 v-model="url"
                 class="form-input code-font"
-                placeholder="https://example.com/path"
+                placeholder="https://example.com/path, or paste a curl command"
                 spellcheck="false"
+                @paste="onPasteURL"
                 @keydown.enter.prevent="send"
               />
               <select v-model="proto" class="form-select proto-select" title="Protocol">
@@ -357,6 +447,19 @@ watch(selectedId, (id) => {
               />
               <span v-if="dirty && current" class="text-muted text-sm">unsaved changes</span>
             </div>
+            <div v-if="names.length" class="exchange-sub">
+              <span
+                v-for="n in names"
+                :key="n.text"
+                class="gql-chip truncate"
+                :class="{ 'text-danger': !n.known }"
+                :title="
+                  n.value ?? (n.known ? 'A fresh value each time' : 'No rule has captured this yet')
+                "
+              >
+                {{ n.text }}{{ n.known ? '' : ' has no value, sent as written' }}
+              </span>
+            </div>
 
             <TabStrip v-model="pane" :tabs="paneTabs" class="side-tabs">
               <template #label="{ tab }">
@@ -401,6 +504,30 @@ watch(selectedId, (id) => {
         </div>
       </div>
     </template>
+
+    <FormDialog
+      v-if="showCurl"
+      title="Paste curl"
+      size="modal-w720"
+      submit-label="Read it"
+      :error="curlError"
+      :saving="importing"
+      @close="showCurl = false"
+      @submit="importCurl"
+    >
+      <FormField
+        label="Command"
+        hint="What Copy as cURL gives in a browser, for bash or for cmd. The request is saved here and not sent."
+      >
+        <textarea
+          v-model="curlText"
+          class="form-textarea code-font"
+          rows="12"
+          placeholder="curl 'https://api.example.com/users' -H 'accept: application/json'"
+          spellcheck="false"
+        ></textarea>
+      </FormField>
+    </FormDialog>
 
     <SnippetsDialog
       v-if="showSnippets"

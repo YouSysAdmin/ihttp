@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ type Service struct {
 
 	timeout time.Duration
 	maxBody int64
+	expand  func(string) string
 }
 
 // Options tune the client.
@@ -71,6 +73,11 @@ type Options struct {
 	// machine the proxied original reached and speaks to it the same
 	// way. Nil overrides nothing.
 	HostOverrides func() *hostmap.Map
+
+	// Expand puts values in for ${name} as a request goes out: the ones
+	// the capture rules read, and the built-in ones. What is stored keeps
+	// the names. Nil sends the text as it is.
+	Expand func(string) string
 
 	// Logger gets one debug line per send. Nil means the default.
 	Logger *slog.Logger
@@ -146,6 +153,10 @@ func NewService(store *Store, projects *project.Service, logs *reqlog.Service, b
 		opts.Logger = slog.Default()
 	}
 
+	if opts.Expand == nil {
+		opts.Expand = func(text string) string { return text }
+	}
+
 	h2t, h1t := NewTransports(opts.InsecureSkipVerify, opts.UpstreamProxy, opts.HostOverrides)
 	h2 := hostmap.WrapTransport(opts.ClientCerts.Wrap(h2t), opts.HostOverrides)
 	h1 := hostmap.WrapTransport(opts.ClientCerts.Wrap(h1t), opts.HostOverrides)
@@ -162,6 +173,7 @@ func NewService(store *Store, projects *project.Service, logs *reqlog.Service, b
 		certs:      opts.ClientCerts,
 		timeout:    opts.Timeout,
 		maxBody:    opts.MaxBody,
+		expand:     opts.Expand,
 	}
 }
 
@@ -336,6 +348,25 @@ func (s *Service) CloneFromLog(ctx context.Context, logID string) (sender.Reques
 	return r, nil
 }
 
+// Expanded is r with its ${name} placeholders filled in, which is what
+// goes out. The URL is checked here, since one that is stored may still
+// have had a name where its host will be.
+func (s *Service) Expanded(r sender.Request) (sender.Request, error) {
+	r.URL = s.expand(r.URL)
+	if !absoluteURL(r.URL) {
+		return sender.Request{}, fmt.Errorf("%w, and this one came out as %q", ErrInvalidURL, r.URL)
+	}
+
+	r.Headers = slices.Clone(r.Headers)
+	for i := range r.Headers {
+		r.Headers[i].Value = s.expand(r.Headers[i].Value)
+	}
+
+	r.Body = httpmsg.Body(s.expand(string(r.Body)))
+
+	return r, nil
+}
+
 // Send performs the request and stores what came back.
 func (s *Service) Send(ctx context.Context, id string) (sender.Request, error) {
 	active := s.projects.Active()
@@ -356,18 +387,23 @@ func (s *Service) Send(ctx context.Context, id string) (sender.Request, error) {
 
 	r := *stored
 
+	out, err := s.Expanded(r)
+	if err != nil {
+		return sender.Request{}, err
+	}
+
 	sendCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(sendCtx, r.Method, r.URL, httpmsg.Replace(r.Body))
+	req, err := http.NewRequestWithContext(sendCtx, out.Method, out.URL, httpmsg.Replace(out.Body))
 	if err != nil {
 		return sender.Request{}, fmt.Errorf("sender: build request: %w", err)
 	}
 
-	r.Headers.Apply(req)
-	req.ContentLength = int64(len(r.Body))
+	out.Headers.Apply(req)
+	req.ContentLength = int64(len(out.Body))
 
-	if r.Headers.Get("User-Agent") == "" {
+	if out.Headers.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", pkg.AppName+"/"+pkg.Version)
 	}
 
@@ -476,9 +512,16 @@ func (e *SendError) Unwrap() error {
 	return e.Err
 }
 
+func absoluteURL(raw string) bool {
+	u, err := url.Parse(raw)
+
+	return err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https")
+}
+
 func (in SaveRequest) validate() error {
-	u, err := url.Parse(strings.TrimSpace(in.URL))
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+	// A name to be filled in may stand for the host itself, so such a URL
+	// is checked when it is sent.
+	if u := strings.TrimSpace(in.URL); !strings.Contains(u, "${") && !absoluteURL(u) {
 		return ErrInvalidURL
 	}
 

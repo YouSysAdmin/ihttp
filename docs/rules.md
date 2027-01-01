@@ -118,7 +118,7 @@ name may hold letters, digits and underscores.
 
 Then `${name}` in any action that writes text - a header value, a URL
 replacement, a mock body, a body replacement - is replaced with what was
-captured. **Captured values are shown on the Rules page** while the
+captured, and so it is in a request of the [Sender](tools.md#sender). **Captured values are shown on the Rules page** while the
 project is open, with what read them and when, and **Forget them**
 clears the lot for when a token has expired.
 

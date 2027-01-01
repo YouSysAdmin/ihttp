@@ -178,6 +178,7 @@ func New(t *testing.T, opts ...Option) *Stack {
 	interceptor := intercept.NewService(projects, bus, log)
 	ruleHook := rules.NewService(projects.RulesProvider(), log)
 	sopts := sender.Options{
+		Expand:             ruleHook.Expand,
 		InsecureSkipVerify: true,
 		UpstreamProxy:      upstreamProxy,
 		HostOverrides:      hostOverrides,

@@ -6,6 +6,10 @@
 scratch, or take one from the log with **Send to sender** and edit any
 part of it.
 
+- **Paste curl** reads a command, what a browser's **Copy as cURL**
+  gives for bash or for cmd. Pasting one into the URL field does the
+  same. The request is saved and not sent, and options that have no
+  meaning here are named.
 - Method, URL, protocol (HTTP/1.0, HTTP/1.1 or HTTP/2.0), ordered
   headers with their casing kept to the wire, and the body.
 - **Save** without sending, or **Send** - which saves first when there
@@ -28,8 +32,16 @@ A **binary body is shown but not edited**, and stays as it was on save -
 the text copy the console holds is lossy and writing it back would
 corrupt the bytes.
 
-There are no variables or environments. The placeholder mechanism in the
-product is the Automation's, below.
+**`${name}`** in the URL, a header or the body is filled in when the
+request is sent, with the values the [capture
+rules](rules.md#carry-a-value-from-one-exchange-to-the-next) have read
+and the built-in ones, `${uuid}` and the rest. So a request that needs a
+token keeps working after the next sign-in. The names in use are listed
+above the editor, in red when there is no value, and such a name is sent
+as it is written. What is saved keeps the names.
+
+There are no environments beyond that. The Automation has a placeholder
+of its own, below.
 
 ## Automation
 

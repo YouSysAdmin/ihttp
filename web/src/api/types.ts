@@ -563,6 +563,17 @@ export interface PhoneAddress {
   qr: { size: number; path: string }
 }
 
+// A curl command read into a request. ignored names the options that
+// have no meaning here.
+export interface ParsedCurl {
+  method: string
+  url: string
+  proto: string
+  headers: Header[]
+  body: string
+  ignored?: string[]
+}
+
 export const METHODS = [
   'GET',
   'POST',

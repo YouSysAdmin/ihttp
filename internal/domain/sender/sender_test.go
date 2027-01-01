@@ -10,6 +10,7 @@ import (
 
 	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
 	"github.com/yousysadmin/ihttp/internal/domain/sender"
+	"github.com/yousysadmin/ihttp/internal/models/project"
 	"github.com/yousysadmin/ihttp/internal/testutil"
 )
 
@@ -125,5 +126,65 @@ func TestHostHeaderReachesTheTarget(t *testing.T) {
 
 	if got := string(sent.Response.Body); got != "shop.test mine" {
 		t.Fatalf("the target saw %q", got)
+	}
+}
+
+func TestSendFillsInCapturedValues(t *testing.T) {
+	stack := testutil.New(t)
+	stack.OpenProject(t, "vars")
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_, _ = io.WriteString(w, r.URL.Path+"|"+r.Header.Get("Authorization")+"|"+string(body))
+	}))
+	defer target.Close()
+
+	if _, err := stack.Projects.UpdateSettings(t.Context(), func(s *project.Settings) error {
+		capture := func(name, from, pattern string) project.Rule {
+			return project.Rule{Enabled: true, Action: project.RuleAction{
+				Type: project.ActionCapture, Name: name, From: from, Pattern: pattern,
+			}}
+		}
+		s.Rules = []project.Rule{capture("token", "req.query.t", ""), capture("base", "req.url", "^http://[^/]+")}
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := stack.Client().Get(target.URL + "/login?t=s3cret")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = res.Body.Close()
+
+	r, err := stack.Sender.Save(t.Context(), sender.SaveRequest{
+		Method: "POST", URL: "${base}/me/${token}",
+		Headers: httpmsg.Headers{{Name: "Authorization", Value: "Bearer ${token}"}},
+		Body:    new(httpmsg.Body("${token} ${unknown}")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sent, err := stack.Sender.Send(t.Context(), r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := string(sent.Response.Body); got != "/me/s3cret|Bearer s3cret|s3cret ${unknown}" {
+		t.Errorf("the server saw %q", got)
+	}
+
+	// The names stay in what is stored, for the next value.
+	if sent.URL != "${base}/me/${token}" || sent.Headers.Get("Authorization") != "Bearer ${token}" {
+		t.Errorf("stored as %s %v", sent.URL, sent.Headers)
+	}
+
+	stack.Rules.ClearVariables()
+
+	if _, err := stack.Sender.Send(t.Context(), r.ID); !errors.Is(err, sender.ErrInvalidURL) {
+		t.Errorf("a URL with no value for its host answered %v", err)
 	}
 }

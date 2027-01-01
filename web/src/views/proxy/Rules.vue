@@ -546,8 +546,9 @@ const isWsAction = computed(() => WS_ACTIONS.includes(draft.value.action.type))
         </div>
         <div class="card-body">
           <p class="text-sm text-muted mb-3">
-            What the capture rules have read, for <code>${name}</code> to put back. These live while
-            the project is open and are never stored, so nothing here travels with an export.
+            What the capture rules have read, for <code>${name}</code> to put back, here and in the
+            sender. These live while the project is open and are never stored, so nothing here
+            travels with an export.
           </p>
           <div class="table-wrapper">
             <table>
