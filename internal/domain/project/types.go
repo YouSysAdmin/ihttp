@@ -38,6 +38,16 @@ type RulesRequest struct {
 	Rules []project.Rule `json:"rules"`
 }
 
+// SwitchRuleRequest is the body of PATCH /api/project/settings/rules/{id}.
+type SwitchRuleRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
+// RuleResponse wraps one rule.
+type RuleResponse struct {
+	Rule project.Rule `json:"rule"`
+}
+
 // ViewsRequest is the body of PUT /api/project/settings/views.
 type ViewsRequest struct {
 	Views []project.View `json:"views"`

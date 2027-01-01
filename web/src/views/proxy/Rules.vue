@@ -14,10 +14,12 @@ import type {
   Rule,
   RuleAction,
   RuleActionType,
+  RuleHits,
   RuleVar,
 } from '../../api/types'
 import { METHODS } from '../../api/types'
 import { useProjectStore } from '../../stores/project'
+import { useRuleDraftStore } from '../../stores/ruleDraft'
 import { useNotificationStore } from '../../stores/notification'
 import { useConfirm } from '../../composables/useConfirm'
 import PageHeader from '../../components/PageHeader.vue'
@@ -37,6 +39,7 @@ import { formatClock } from '../../composables/formatDate'
 const projects = useProjectStore()
 const notify = useNotificationStore()
 const { confirm } = useConfirm()
+const offered = useRuleDraftStore()
 
 const gated = computed(() => projects.loaded && !projects.active)
 const rules = computed<Rule[]>(() => projects.settings?.rules ?? [])
@@ -71,7 +74,44 @@ async function forgetCaptured() {
   }
 }
 
+// How often each rule acted, by rule id. Runtime state too.
+const hits = ref<Record<string, RuleHits>>({})
+
+async function loadHits() {
+  if (!projects.active) {
+    hits.value = {}
+
+    return
+  }
+
+  try {
+    const stats = (await rulesApi.stats()).data.stats ?? []
+    hits.value = Object.fromEntries(stats.map((h) => [h.id, h]))
+  } catch {
+    hits.value = {}
+  }
+}
+
+async function rearm(r: Rule) {
+  try {
+    await rulesApi.rearm(r.id)
+    await loadHits()
+  } catch (e) {
+    notify.error(apiErrorMessage(e, 'Could not start the rule over'))
+  }
+}
+
+// A rule that has acted as many times as it was told to, which looks
+// like one that does not work.
+function spent(r: Rule): boolean {
+  return !!r.times && (hits.value[r.id]?.fired ?? 0) >= r.times
+}
+
 useLiveEvents({
+  'rules.fired': (h: RuleHits) => {
+    hits.value = { ...hits.value, [h.id]: h }
+  },
+  hello: () => void loadHits(),
   'rules.captured': (v: RuleVar) => {
     captured.value = [v, ...captured.value.filter((x) => x.name !== v.name)]
   },
@@ -83,8 +123,17 @@ useLiveEvents({
   },
 })
 
-onMounted(loadCaptured)
-watch(() => projects.active?.id, loadCaptured)
+onMounted(() => {
+  void loadCaptured()
+  void loadHits()
+})
+watch(
+  () => projects.active?.id,
+  () => {
+    void loadCaptured()
+    void loadHits()
+  },
+)
 
 // What each action is called and what it does, for the type picker and
 // the table. One list, so the two cannot disagree.
@@ -169,6 +218,11 @@ const ACTIONS: { type: RuleActionType; label: string; hint: string }[] = [
     label: 'Capture a value',
     hint: 'Read a value out of the exchange and remember it under a name, for later rules to put into a request as ${name}. This is what carries a token from a sign-in into the requests that need it - every other action writes the text you typed, this one writes what the traffic said.',
   },
+  {
+    type: 'replay',
+    label: 'Answer from the log',
+    hint: 'Give a request the response the same request got when it was recorded. Import a HAR or record a session, and the whole scenario is there without its backend. A request recorded several times gets those responses in order, then the last one.',
+  },
 ]
 
 function actionLabel(type: RuleActionType) {
@@ -220,14 +274,25 @@ function blank(): Rule {
   }
 }
 
-function startAdd() {
+function startAdd(from: Rule = blank()) {
   editing.value = null
-  draft.value = blank()
-  draftHeaders.value = []
-  draftReplacements.value = []
+  draft.value = from
+  draftHeaders.value = headersOf(from.action)
+  draftReplacements.value = replacementsOf(from.action)
   error.value = ''
   showEditor.value = true
 }
+
+// A rule started from a log entry. It waits for the project, which a
+// reload on this page reads after mounting.
+watch(
+  () => !!projects.active && !!offered.offered,
+  (ready) => {
+    const rule = ready ? offered.take() : null
+    if (rule) startAdd(rule)
+  },
+  { immediate: true },
+)
 
 function startEdit(i: number) {
   editing.value = i
@@ -251,6 +316,8 @@ const bodyLang = computed(() =>
 async function put(next: Rule[]) {
   const res = await projectsApi.putRules(next)
   projects.setSettings(res.data.settings)
+  // An edited rule starts over.
+  void loadHits()
 }
 
 async function saveDraft() {
@@ -261,6 +328,12 @@ async function saveDraft() {
   // The lists replace the single fields of an older rule outright.
   delete rule.action.header
   delete rule.action.value
+  // An emptied number field holds '', which is no number to the server.
+  rule.every = Number(rule.every) || 0
+  rule.times = Number(rule.times) || 0
+  for (const key of ['status', 'delay_ms', 'rate_bps'] as const) {
+    if (key in rule.action) rule.action[key] = Number(rule.action[key]) || 0
+  }
   if (rule.action.type === 'mock' || isHeaderAction.value) {
     rule.action.headers = draftHeaders.value.filter((h) => h.name)
   }
@@ -331,7 +404,7 @@ const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.typ
 <template>
   <div>
     <PageHeader title="Rules">
-      <button class="btn btn-primary" :disabled="gated" @click="startAdd">Add rule</button>
+      <button class="btn btn-primary" :disabled="gated" @click="startAdd()">Add rule</button>
     </PageHeader>
 
     <ProjectGate v-if="gated" />
@@ -361,6 +434,7 @@ const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.typ
                 <th>Name</th>
                 <th>Matches</th>
                 <th>Does</th>
+                <th>Acted</th>
                 <th class="text-right"></th>
               </tr>
             </thead>
@@ -383,12 +457,40 @@ const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.typ
                   <code v-if="r.method" class="mr-1">{{ r.method }}</code>
                   <code v-if="r.url">{{ r.url }}</code>
                   <code v-if="r.filter" class="rule-filter" :title="r.filter">{{ r.filter }}</code>
-                  <span v-if="!r.method && !r.url && !r.filter" class="text-muted">
+                  <!-- A replay acts on what it has a recording of. -->
+                  <span v-if="r.action.type === 'replay'" class="text-muted">
+                    recorded in <code>{{ r.action.query || 'the whole log' }}</code>
+                  </span>
+                  <span v-else-if="!r.method && !r.url && !r.filter" class="text-muted">
                     every request
                   </span>
+                  <span v-if="(r.every ?? 0) > 1" class="text-xs text-muted">
+                    every {{ r.every }}
+                  </span>
+                  <span v-if="r.times" class="text-xs text-muted"> {{ r.times }} times </span>
                 </td>
                 <td>
                   <span class="badge badge-neutral mr-2">{{ actionLabel(r.action.type) }}</span>
+                </td>
+                <td class="rule-hits">
+                  <template v-if="hits[r.id]?.matched">
+                    <span :title="`${hits[r.id]!.matched} matched, ${hits[r.id]!.fired} acted on`">
+                      {{ hits[r.id]!.fired }}
+                      <span v-if="hits[r.id]!.last_at" class="text-xs text-muted">
+                        {{ formatClock(hits[r.id]!.last_at!) }}
+                      </span>
+                    </span>
+                    <span v-if="spent(r)" class="badge badge-warning">done</span>
+                    <button
+                      type="button"
+                      class="link-button text-xs ml-2"
+                      title="Count from zero again, and read the log again for a replay"
+                      @click="rearm(r)"
+                    >
+                      start over
+                    </button>
+                  </template>
+                  <span v-else class="text-muted">-</span>
                 </td>
                 <td>
                   <div class="table-actions">
@@ -503,6 +605,36 @@ const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.typ
         ></textarea>
       </FormField>
       <FilterHelpBox subject="request" />
+
+      <div class="form-row">
+        <FormField
+          label="Only every Nth match"
+          hint="3 acts on the third, the sixth and so on. Empty is every match."
+        >
+          <input
+            v-model.number="draft.every"
+            class="form-input status-input"
+            type="number"
+            min="0"
+            step="1"
+          />
+        </FormField>
+        <FormField
+          label="At most this many times"
+          hint="2 with a blocked 503 fails twice and then recovers, which is how a retry is tested. Empty is no limit."
+        >
+          <input
+            v-model.number="draft.times"
+            class="form-input status-input"
+            type="number"
+            min="0"
+            step="1"
+          />
+        </FormField>
+      </div>
+      <p v-if="(draft.every || draft.times) && !draft.method" class="form-hint mb-3">
+        Set a method too: a browser's preflight OPTIONS request matches the same URL and is counted.
+      </p>
 
       <FormField label="Action" :hint="hint">
         <select v-model="draft.action.type" class="form-select">
@@ -638,6 +770,29 @@ const isBodyAction = computed(() => BODY_ACTIONS.includes(draft.value.action.typ
             spellcheck="false"
             placeholder="token"
           />
+        </FormField>
+      </template>
+
+      <template v-if="draft.action.type === 'replay'">
+        <FormField
+          label="Recorded entries"
+          hint="A filter over the log, in its whole language: req.tag = imported is what came from a HAR. Empty is the whole log. Save the entries, or Clear log takes the recording away."
+        >
+          <textarea
+            v-model="draft.action.query"
+            class="form-textarea form-textarea--filter"
+            placeholder="req.tag = imported"
+            spellcheck="false"
+          ></textarea>
+        </FormField>
+        <FormField
+          label="A request that was not recorded"
+          hint="Refusing shows what the recording lacks, and keeps anything from reaching the real backend."
+        >
+          <select v-model="draft.action.strict" class="form-select">
+            <option :value="undefined">Goes to the backend</option>
+            <option :value="true">Is refused with 502</option>
+          </select>
         </FormField>
       </template>
 

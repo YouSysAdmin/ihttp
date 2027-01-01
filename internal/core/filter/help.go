@@ -50,6 +50,7 @@ Request fields:
   req.tag           a tag on the entry, req.tags is the same key
   req.note          the note on the entry
   req.color         the colour mark: red, orange, yellow, green, blue, purple, gray
+  req.rule          a rule that applied to it, by its name or its action: mock, block
   req.websocket     true when the request asked to upgrade
   req.grpcService   the gRPC service
   req.grpcMethod    the gRPC method
@@ -119,6 +120,7 @@ Worked examples:
   req.websocket = true AND ws.messages > 100   busy connections
   NOT req.tag = imported                       what this proxy saw itself
   req.tunnel = true                            relayed without decrypting
+  NOT req.rule exists                          what no rule touched
   res.size > 1mb AND res.duration > 2s         big and slow
 
 A value with spaces or an = goes in double quotes. A quote inside them is

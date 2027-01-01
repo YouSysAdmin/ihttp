@@ -253,6 +253,8 @@ func runServe(ctx context.Context, o serveOptions) error {
 	// does: on the next request, with no restart.
 	hostOverrides := projects.HostOverridesProvider()
 
+	ruleHook := rules.NewService(projects.RulesProvider(), log.With("svc", "rules"))
+
 	sending := sender.NewService(sender.NewStore(db), projects, logs, bus, sender.Options{
 		MaxBody:            int64(o.maxBodyMB) << 20,
 		InsecureSkipVerify: o.insecure,
@@ -273,15 +275,18 @@ func runServe(ctx context.Context, o serveOptions) error {
 		log.Warn("could not reopen the last project", "err", err)
 	}
 
-	ruleHook := rules.NewService(projects.RulesProvider(), log.With("svc", "rules"))
-
-	// A captured value belongs to the project it was captured in, so it
-	// goes when the open project does.
-	projects.Watch(func(_, _ *project.Active) { ruleHook.ClearVariables() })
+	// A captured value or a count belongs to the project it came from, so
+	// it goes when the open project does.
+	projects.AttachRules(ruleHook)
+	ruleHook.SetLibrary(logs)
 
 	// One event per capture, which is rare by construction: a token is
 	// captured on a sign-in, not on every request.
 	ruleHook.OnCapture(func(v rules.Var) { bus.Emit("rules.captured", v) })
+
+	// The count after each time a rule acts. No more events than the log
+	// makes of the same traffic, and a lost one is corrected by the next.
+	ruleHook.OnFire(func(h rules.Hits) { bus.Emit("rules.fired", h) })
 
 	// Rules first, so a mock or a rewrite is what the intercept shows and
 	// the log records. Intercept before logging, so the log records what

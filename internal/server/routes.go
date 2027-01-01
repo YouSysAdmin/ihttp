@@ -45,6 +45,8 @@ func registerRoutes(mux *http.ServeMux, d Deps, closing <-chan struct{}) {
 	mux.Handle("PUT /api/project/settings/views", h(p.PutViews))
 	mux.Handle("PUT /api/project/settings/upstream", h(p.PutUpstream))
 	mux.Handle("PUT /api/project/settings/rules", h(p.PutRules))
+	mux.Handle("POST /api/project/settings/rules", h(p.AddRule))
+	mux.Handle("PATCH /api/project/settings/rules/{id}", h(p.SwitchRule))
 	mux.Handle("PUT /api/project/settings/no-decrypt", h(p.PutNoDecrypt))
 	mux.Handle("PUT /api/project/settings/host-overrides", h(p.PutHostOverrides))
 
@@ -53,6 +55,8 @@ func registerRoutes(mux *http.ServeMux, d Deps, closing <-chan struct{}) {
 		rl := rules.Handler{Svc: d.Rules}
 		mux.Handle("GET /api/rules/variables", h(rl.Variables))
 		mux.Handle("DELETE /api/rules/variables", h(rl.Clear))
+		mux.Handle("GET /api/rules/stats", h(rl.Stats))
+		mux.Handle("POST /api/rules/{id}/rearm", h(rl.Rearm))
 	}
 
 	// The instance's own settings, as against a project's.

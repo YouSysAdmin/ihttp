@@ -31,6 +31,10 @@ type Request struct {
 	Tags  []string
 	Note  string
 	Color string
+
+	// Rules names the rules that applied to the exchange, each by its
+	// name and by its action. Empty until they have run.
+	Rules []string
 }
 
 // Response is the response half, nil when there is none yet. Streamed
@@ -87,7 +91,7 @@ type WebSocket struct {
 // Static keys: req.id, req.method, req.url, req.scheme, req.host,
 // req.port, req.path, req.query, req.ext, req.proto, req.body, req.size,
 // req.timestamp, req.headers, req.tag (a list, req.tags is the same),
-// req.note, req.color, req.websocket, res.statusCode, res.statusReason,
+// req.note, req.color, req.rule (a list), req.websocket, res.statusCode, res.statusReason,
 // res.proto, res.body, res.size, res.duration, res.type, res.mime,
 // res.headers, res.streamed, ws.messages, ws.subprotocol, ws.closeCode,
 // req.grpcService, req.grpcMethod, res.grpcStatus, req.gqlType,
@@ -467,6 +471,8 @@ func (s HTTPSubject) Values(key string) ([]string, bool) {
 	switch key {
 	case "req.tag", "req.tags":
 		return s.Req.Tags, true
+	case "req.rule":
+		return s.Req.Rules, true
 	}
 
 	return nil, false

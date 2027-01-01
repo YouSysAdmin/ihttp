@@ -14,6 +14,7 @@ import "errors"
 var (
 	ErrNoActiveProject = errors.New("project: no project is open")
 	ErrNotFound        = errors.New("project: not found")
+	ErrRuleNotFound    = errors.New("project: rule not found")
 	ErrNameTaken       = errors.New("project: a project with that name exists")
 	ErrInvalidName     = errors.New("project: name must be 1 to 64 printable characters")
 	ErrActive          = errors.New("project: the open project cannot be deleted")

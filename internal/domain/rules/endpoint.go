@@ -6,9 +6,9 @@ import (
 	"github.com/yousysadmin/ihttp/internal/core/response"
 )
 
-// Handler serves the captured values. There is no endpoint for the
-// rules themselves: a rule is a project setting, edited through
-// PUT /api/project/settings/rules like the rest of them.
+// Handler serves the runtime side of the rules: what they captured and
+// how often they acted. The rules themselves are project settings, under
+// /api/project/settings/rules.
 type Handler struct {
 	Svc *Service
 }
@@ -40,6 +40,29 @@ func (h Handler) Variables(w http.ResponseWriter, r *http.Request) error {
 // that has gone stale - an expired token being the reason this exists.
 func (h Handler) Clear(w http.ResponseWriter, r *http.Request) error {
 	h.Svc.ClearVariables()
+	w.WriteHeader(http.StatusNoContent)
+
+	return nil
+}
+
+// StatsResponse is the body of GET /api/rules/stats.
+type StatsResponse struct {
+	Stats []Hits `json:"stats"`
+}
+
+// Stats handles GET /api/rules/stats: how often each rule matched and
+// acted since it was last armed.
+func (h Handler) Stats(w http.ResponseWriter, r *http.Request) error {
+	response.JSON(w, http.StatusOK, StatsResponse{Stats: h.Svc.Stats()})
+
+	return nil
+}
+
+// Rearm handles POST /api/rules/{id}/rearm: start one rule over, for
+// another go at "the first two requests fail" or a replay from its
+// beginning.
+func (h Handler) Rearm(w http.ResponseWriter, r *http.Request) error {
+	h.Svc.Rearm(r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 
 	return nil

@@ -6,7 +6,7 @@ One query language, used everywhere a list is narrowed:
 - the sender history
 - what the intercept holds, on each side
 - what the request log **ignores** before writing it
-- which requests a **rule** matches
+- which requests a **rule** matches, and what a replay rule answers from
 - `log_search` over [MCP](mcp.md)
 
 A field name means the same thing in all of them. Learn it once.
@@ -76,6 +76,7 @@ request that would have used it.
 | `req.tag`                           | a tag on the entry. `req.tags` is the same key                  |
 | `req.note`                          | the note on the entry                                           |
 | `req.color`                         | the colour mark: red, orange, yellow, green, blue, purple, gray |
+| `req.rule`                          | a rule that acted on it, by name or by action: `mock`, `block`  |
 | `req.websocket`                     | true when the request asked to upgrade                          |
 | `req.grpcService`, `req.grpcMethod` | the gRPC service and method                                     |
 

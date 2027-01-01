@@ -9,9 +9,11 @@ import { reqlogsApi } from '../api/reqlogs'
 import { senderApi } from '../api/sender'
 import { automationApi } from '../api/automation'
 import { apiErrorMessage } from '../api/client'
-import type { Header, LogEntry } from '../api/types'
+import type { Header, LogEntry, Rule } from '../api/types'
 import { useNotificationStore } from '../stores/notification'
 import { type PinnedExchange, useCompareStore } from '../stores/compare'
+import { useRuleDraftStore } from '../stores/ruleDraft'
+import { blockRule, mockable, mockRule, redirectRule } from '../composables/ruleFromEntry'
 import { useSnippets } from '../composables/useSnippets'
 import { formatClock } from '../composables/formatDate'
 import { humanSize } from '../composables/humanSize'
@@ -44,6 +46,7 @@ const emit = defineEmits<{
 const router = useRouter()
 const notify = useNotificationStore()
 const compare = useCompareStore()
+const ruleDraft = useRuleDraftStore()
 
 // The entry spelled as curl and fetch(), for the Actions menu.
 const snippets = useSnippets(
@@ -203,6 +206,12 @@ const pinRef = computed<PinnedExchange>(() => ({
   label: `${props.entry.method} ${props.entry.url}`,
 }))
 
+// A rule started from the entry, finished in the editor.
+function startRule(rule: Rule) {
+  ruleDraft.offer(rule)
+  void router.push('/rules')
+}
+
 async function sendToSender() {
   try {
     const res = await senderApi.clone(props.entry.id)
@@ -265,6 +274,22 @@ async function sendToAutomation() {
           <button type="button" class="menu-item" @click="sendToSender">Send to sender</button>
           <button type="button" class="menu-item" @click="sendToAutomation">
             Send to automation
+          </button>
+          <hr class="menu-sep" />
+          <button
+            type="button"
+            class="menu-item"
+            :disabled="!mockable(entry)"
+            :title="mockable(entry) ? '' : 'There is no whole response here to answer with'"
+            @click="startRule(mockRule(entry))"
+          >
+            Mock this response...
+          </button>
+          <button type="button" class="menu-item" @click="startRule(redirectRule(entry.url))">
+            Send this host to localhost...
+          </button>
+          <button type="button" class="menu-item" @click="startRule(blockRule(entry.url))">
+            Block this host...
           </button>
           <hr class="menu-sep" />
           <!-- The same three states as CompareButtons, as menu items. -->
@@ -345,6 +370,14 @@ async function sendToAutomation() {
         </button>
       </template>
       <span v-else class="text-muted">awaiting response</span>
+      <span
+        v-for="(r, i) in entry.rules ?? []"
+        :key="i"
+        class="gql-chip"
+        :title="`The rule acted on this exchange: ${r.action}`"
+      >
+        rule: {{ r.name || r.action }}
+      </span>
     </div>
 
     <TimingBar

@@ -43,6 +43,7 @@ const REQUEST_LOG: Field[] = [
   { name: 'req.tag', meaning: 'a tag on the entry, any of them: = in contains =~ exists' },
   { name: 'req.note', meaning: 'the note on the entry' },
   { name: 'req.color', meaning: 'red, orange, yellow, green, blue, purple, gray' },
+  { name: 'req.rule', meaning: 'a rule that acted on it, by name or by action: mock, block' },
 ]
 
 const REQUEST_NAMED: Field[] = [
@@ -160,6 +161,7 @@ const examples = computed<[string, string][]>(() => {
       ['req.websocket = true AND ws.messages > 100', 'busy WebSocket connections'],
       ['res.type = grpc AND res.grpcStatus != 0', 'gRPC calls that failed'],
       ['req.tunnel = true', 'connections relayed without decrypting'],
+      ['req.rule = mock', 'answered by a mock rule'],
     )
   }
 

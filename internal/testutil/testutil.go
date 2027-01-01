@@ -172,6 +172,7 @@ func New(t *testing.T, opts ...Option) *Stack {
 	logStore := reqlog.NewStore(db, blobs)
 	logs := reqlog.NewService(logStore, projects, bus, log)
 	interceptor := intercept.NewService(projects, bus, log)
+	ruleHook := rules.NewService(projects.RulesProvider(), log)
 	sopts := sender.Options{
 		InsecureSkipVerify: true,
 		UpstreamProxy:      upstreamProxy,
@@ -191,9 +192,10 @@ func New(t *testing.T, opts ...Option) *Stack {
 		Logger:             log,
 	})
 
-	ruleHook := rules.NewService(projects.RulesProvider(), log)
-	projects.Watch(func(_, _ *project.Active) { ruleHook.ClearVariables() })
+	projects.AttachRules(ruleHook)
+	ruleHook.SetLibrary(logs)
 	ruleHook.OnCapture(func(v rules.Var) { bus.Emit("rules.captured", v) })
+	ruleHook.OnFire(func(h rules.Hits) { bus.Emit("rules.fired", h) })
 
 	popts := proxy.Options{
 		Logger:             log,

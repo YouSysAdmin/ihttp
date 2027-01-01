@@ -95,12 +95,16 @@ func compileOne(r project.Rule) (Compiled, error) {
 		}
 
 		for _, key := range filter.Keys(expr) {
-			if strings.HasPrefix(key, "res.") || strings.HasPrefix(key, "ws.") {
+			if strings.HasPrefix(key, "res.") || strings.HasPrefix(key, "ws.") || key == "req.rule" {
 				return c, fmt.Errorf("filter: %s is not known when a rule runs - only req.* fields apply", key)
 			}
 		}
 
 		c.expr = expr
+	}
+
+	if r.Every < 0 || r.Times < 0 {
+		return c, fmt.Errorf("every and times count matches, so neither is below zero")
 	}
 
 	a := r.Action
@@ -197,6 +201,15 @@ func compileOne(r project.Rule) (Compiled, error) {
 			}
 
 			c.pattern = re
+		}
+	case project.ActionReplay:
+		expr, err := filter.Parse(a.Query)
+		if err == nil {
+			err = filter.Validate(expr, filter.HTTPSubject{})
+		}
+
+		if err != nil && strings.TrimSpace(a.Query) != "" {
+			return c, fmt.Errorf("replay: %w", err)
 		}
 	case project.ActionAllowCORS:
 	default:

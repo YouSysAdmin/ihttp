@@ -37,6 +37,16 @@ type Service struct {
 	// announce is told about a captured value, so the console can show
 	// one arriving. Nil is allowed and means nobody is listening.
 	announce func(Var)
+
+	// hits counts what each rule did, and onFire is told when one acts,
+	// for the same reason as announce.
+	hits   hits
+	onFire func(Hits)
+
+	// library is the log the replay rules answer from, and replays what
+	// each of them has read of it.
+	library Library
+	replays replays
 }
 
 // NewService builds the hook.
@@ -51,6 +61,12 @@ func (s *Service) OnCapture(fn func(Var)) {
 	s.announce = fn
 }
 
+// OnFire registers what to do when a rule acts, one listener like
+// OnCapture.
+func (s *Service) OnFire(fn func(Hits)) {
+	s.onFire = fn
+}
+
 // matchedKey carries the rules that matched the request, so the response
 // half applies the same set even if a rule rewrote the URL.
 type matchedKey struct{}
@@ -60,6 +76,8 @@ type matchedKey struct{}
 // CORS preflight) does not cut the chain, so a header set by a later rule
 // is on the logged request and a delay still holds the answer back. The
 // first such answer wins.
+//
+// A rule that counts decides here, for both halves of the exchange.
 func (s *Service) Request(req *http.Request) (*http.Request, error) {
 	var matched []Compiled
 
@@ -70,6 +88,9 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 
 	compiled := s.rules()
 
+	// Before anything is rewritten.
+	asked := *req.URL
+
 	for _, c := range compiled {
 		if c.Rule.Enabled && c.NeedsSubject() {
 			subject = s.subjectOf(req)
@@ -79,7 +100,13 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 	}
 
 	for _, c := range compiled {
-		if c.Matches(req, subject) {
+		if !c.Matches(req, subject) {
+			continue
+		}
+
+		// A replay is looked up when its turn comes, and one that has
+		// nothing for this request did not act on it.
+		if c.Rule.Action.Type == project.ActionReplay || s.fire(c.Rule) {
 			matched = append(matched, c)
 			s.log.Debug("rules: matched", "rule", c.Rule.Name, "action", c.Rule.Action.Type,
 				"method", req.Method, "url", req.URL.String())
@@ -92,26 +119,29 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 
 	req = req.WithContext(context.WithValue(req.Context(), matchedKey{}, matched))
 
-	var answer *http.Response
+	var (
+		answer  *http.Response
+		applied []proxy.AppliedRule
+	)
 
 	for _, c := range matched {
 		a := c.Rule.Action
 
 		switch a.Type {
 		case project.ActionRewriteURL:
-			if err := rewriteURL(req, c, s.expand); err != nil {
+			if err := rewriteURL(req, c, s.Expand); err != nil {
 				s.log.Warn("rules: rewrite url", "rule", c.Rule.Name, "err", err)
 			}
 		case project.ActionSetRequestHeader:
 			for _, h := range a.Headers {
-				req.Header.Set(h.Name, s.expand(h.Value))
+				req.Header.Set(h.Name, s.Expand(h.Value))
 			}
 		case project.ActionRemoveRequestHeader:
 			for _, h := range a.Headers {
 				req.Header.Del(h.Name)
 			}
 		case project.ActionReplaceRequestBody:
-			if err := replaceRequestBody(req, c, s.expand); err != nil {
+			if err := replaceRequestBody(req, c, s.Expand); err != nil {
 				s.log.Warn("rules: replace request body", "rule", c.Rule.Name, "err", err)
 			}
 		case project.ActionDelay:
@@ -122,12 +152,25 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 			}
 		case project.ActionMock:
 			if answer == nil {
-				answer = mockResponse(a, s.expand)
+				answer = mockResponse(a, s.Expand)
 			}
 		case project.ActionBlock:
 			if answer == nil {
-				answer = blockResponse(a, c.Rule.Name)
+				answer = blockResponse(a, c.Rule.Name, "")
 			}
+		case project.ActionReplay:
+			if answer != nil {
+				continue
+			}
+
+			res, take := s.replayResponse(req, &asked, c.Rule)
+			if res == nil || !s.fire(c.Rule) {
+				continue
+			}
+
+			take()
+
+			answer = res
 		case project.ActionMapLocal:
 			if answer == nil {
 				answer = localFileResponse(a.Path)
@@ -137,6 +180,12 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 				answer = preflightResponse(req)
 			}
 		}
+
+		applied = append(applied, proxy.AppliedRule{ID: c.Rule.ID, Name: c.Rule.Name, Action: string(a.Type)})
+	}
+
+	if ex := proxy.ExchangeFromContext(req.Context()); ex != nil {
+		ex.Rules = applied
 	}
 
 	if answer != nil {
@@ -172,7 +221,7 @@ func (s *Service) Response(res *http.Response) error {
 		switch a.Type {
 		case project.ActionSetResponseHeader:
 			for _, h := range a.Headers {
-				res.Header.Set(h.Name, s.expand(h.Value))
+				res.Header.Set(h.Name, s.Expand(h.Value))
 			}
 		case project.ActionRemoveResponseHeader:
 			for _, h := range a.Headers {
@@ -181,7 +230,7 @@ func (s *Service) Response(res *http.Response) error {
 		case project.ActionSetStatus:
 			setStatus(res, a.Status)
 		case project.ActionReplaceBody:
-			if err := replaceBody(res, c, s.expand); err != nil {
+			if err := replaceBody(res, c, s.Expand); err != nil {
 				return fmt.Errorf("rules: replace body: %w", err)
 			}
 		case project.ActionAllowCORS:
@@ -312,8 +361,9 @@ func rewriteURL(req *http.Request, c Compiled, expand expander) error {
 
 // blockResponse is what a blocked request is answered with: a status and
 // a line saying which rule did it, so a failure the operator arranged is
-// not mistaken for one the network produced.
-func blockResponse(a project.RuleAction, name string) *http.Response {
+// not mistaken for one the network produced. why, when there is more to
+// say than that, is a second line.
+func blockResponse(a project.RuleAction, name, why string) *http.Response {
 	code := a.Status
 	if code == 0 {
 		code = http.StatusBadGateway
@@ -322,6 +372,10 @@ func blockResponse(a project.RuleAction, name string) *http.Response {
 	body := fmt.Sprintf("blocked by ihttp rule %q\n", name)
 	if name == "" {
 		body = "blocked by an ihttp rule\n"
+	}
+
+	if why != "" {
+		body += why + "\n"
 	}
 
 	return &http.Response{

@@ -88,8 +88,8 @@ func (s *Service) Variables() []Var {
 	return out
 }
 
-// ClearVariables forgets every captured value. Called when the open
-// project changes and from the console, for a value that has gone stale.
+// ClearVariables forgets every captured value. Called when another
+// project opens and from the console, for a value that has gone stale.
 func (s *Service) ClearVariables() {
 	s.vars.clear()
 	s.log.Debug("rules: captured values cleared")
@@ -138,12 +138,13 @@ func (s *Service) capture(c Compiled, subject filter.Subject) (Var, bool) {
 // mistaken for anything in a URL or a header value.
 var placeholder = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-// expand replaces ${name} with a captured value or a built-in.
+// Expand replaces ${name} with a captured value or a built-in. The sender
+// reads the same values through it.
 //
 // An unknown name is LEFT AS IT IS rather than replaced with nothing: a
 // literal ${token} at the server is visible in the log, an empty header
 // is not.
-func (s *Service) expand(text string) string {
+func (s *Service) Expand(text string) string {
 	if !strings.Contains(text, "${") {
 		return text
 	}

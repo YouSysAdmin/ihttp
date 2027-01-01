@@ -77,6 +77,18 @@ type Exchange struct {
 	// and there it wraps the whole thing, prefix and remainder both.
 	// Used by the throttle rule to pace what the client receives.
 	WrapResponseBody func(io.ReadCloser) io.ReadCloser
+
+	// Rules are the rules that applied to the exchange, in their order.
+	// The rules hook sets them on the request, before the log reads them.
+	Rules []AppliedRule
+}
+
+// AppliedRule names a rule that acted on an exchange, as it was called
+// then: the rule may have been renamed or deleted since.
+type AppliedRule struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Action string `json:"action"`
 }
 
 type exchangeKey struct{}

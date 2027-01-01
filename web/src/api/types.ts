@@ -80,6 +80,7 @@ export type RuleActionType =
   | 'throttle'
   | 'allow_cors'
   | 'capture'
+  | 'replay'
 
 // One regular expression and what replaces its matches.
 export interface Replacement {
@@ -113,6 +114,25 @@ export interface RuleAction {
   // what to remember it as. `pattern` above narrows the value.
   from?: string
   name?: string
+  // Replay: a filter over the log, empty for all of it, and whether a
+  // request with no recording is refused.
+  query?: string
+  strict?: boolean
+}
+
+// What a rule has done since it was last armed. Runtime state.
+export interface RuleHits {
+  id: string
+  matched: number
+  fired: number
+  last_at?: string
+}
+
+// A rule that acted on an exchange, named as it was then.
+export interface AppliedRule {
+  id: string
+  name?: string
+  action: RuleActionType
 }
 
 // One value a capture rule has read, for ${name} to put back. Runtime
@@ -135,6 +155,10 @@ export interface Rule {
   // a rule runs before the response exists, so res.* is refused. It
   // narrows further: url, method and filter all have to agree.
   filter?: string
+  // Act on each Nth match only, and this many times at most. Zero or
+  // absent is no condition.
+  every?: number
+  times?: number
   action: RuleAction
 }
 
@@ -235,6 +259,8 @@ export interface LogSummary {
   tunnel?: boolean
   graphql?: GraphQLInfo | null
   saved?: boolean
+  // How many rules acted on the exchange.
+  rules?: number
 }
 
 // One protobuf field as the wire shows it, without a schema.
@@ -357,6 +383,7 @@ export interface LogEntry {
   // case there is no message to read - only that it happened.
   tunnel?: TunnelInfo | null
   graphql?: GraphQLInfo | null
+  rules?: AppliedRule[]
 }
 
 export type InterceptKind = 'request' | 'response'

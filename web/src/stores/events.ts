@@ -95,4 +95,5 @@ const KNOWN_TYPES = [
   'automation.deleted',
   'automation.cleared',
   'rules.captured',
+  'rules.fired',
 ]

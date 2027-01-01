@@ -714,10 +714,16 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 		return req, nil
 	}
 
+	applied := make([]reqlog.AppliedRule, 0, len(ex.Rules))
+	for _, r := range ex.Rules {
+		applied = append(applied, reqlog.AppliedRule(r))
+	}
+
 	if active.LogIgnore != nil {
 		ignored, err := filter.Match(active.LogIgnore, filter.NewHTTPSubject(filter.Request{
 			ID: ex.ID, Method: req.Method, URL: req.URL, Proto: req.Proto,
 			Header: req.Header, Body: body, Timestamp: ex.Started,
+			Rules: ruleNames(applied),
 		}, nil))
 		if err != nil {
 			s.log.Warn("reqlog: ignore filter failed, logging anyway", "err", err)
@@ -738,6 +744,7 @@ func (s *Service) Request(req *http.Request) (*http.Request, error) {
 		Headers:       httpmsg.FromHTTP(req.Header),
 		Body:          body,
 		BodyTruncated: ex.RequestBodyTruncated,
+		Rules:         applied,
 	}
 
 	if err := s.store.Put(req.Context(), entry); err != nil {

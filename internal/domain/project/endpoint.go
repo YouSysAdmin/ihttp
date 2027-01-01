@@ -142,6 +142,41 @@ func (h Handler) PutRules(w http.ResponseWriter, r *http.Request) error {
 	})
 }
 
+// AddRule handles POST /api/project/settings/rules: one more rule at the
+// end of the list.
+func (h Handler) AddRule(w http.ResponseWriter, r *http.Request) error {
+	var in project.Rule
+	if err := response.Decode(r, &in); err != nil {
+		return err
+	}
+
+	rule, err := h.Svc.AddRule(r.Context(), in)
+	if err != nil {
+		return mapErr(err)
+	}
+
+	response.JSON(w, http.StatusCreated, RuleResponse{Rule: rule})
+
+	return nil
+}
+
+// SwitchRule handles PATCH /api/project/settings/rules/{id}: on or off.
+func (h Handler) SwitchRule(w http.ResponseWriter, r *http.Request) error {
+	var in SwitchRuleRequest
+	if err := response.Decode(r, &in); err != nil {
+		return err
+	}
+
+	rule, err := h.Svc.SwitchRule(r.Context(), r.PathValue("id"), in.Enabled)
+	if err != nil {
+		return mapErr(err)
+	}
+
+	response.JSON(w, http.StatusOK, RuleResponse{Rule: rule})
+
+	return nil
+}
+
 // PutRequestLog handles PUT /api/project/settings/request-log.
 func (h Handler) PutRequestLog(w http.ResponseWriter, r *http.Request) error {
 	var in project.RequestLogSettings
@@ -270,6 +305,8 @@ func mapErr(err error) error {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return response.NotFound("project not found")
+	case errors.Is(err, ErrRuleNotFound):
+		return response.NotFound("no rule has that id")
 	case errors.Is(err, ErrNoActiveProject):
 		return response.Conflict("no project is open")
 	case errors.Is(err, ErrActive):

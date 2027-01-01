@@ -2699,6 +2699,10 @@ input[type='checkbox']:checked::before {
   background: var(--bg-secondary);
 }
 
+.rule-hits {
+  white-space: nowrap;
+}
+
 /* The phone card: the code beside what it stands for. The code is black
    on white in both themes, which is what a camera reads. */
 .phone {

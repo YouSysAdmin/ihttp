@@ -74,5 +74,13 @@ func requestHalf(req *http.Request, body []byte) filter.Request {
 		started = ex.Started
 	}
 
-	return filter.FromRequest(req, body, id, started)
+	half := filter.FromRequest(req, body, id, started)
+
+	if ex := proxy.ExchangeFromContext(req.Context()); ex != nil {
+		for _, r := range ex.Rules {
+			half.Rules = append(half.Rules, r.Name, r.Action)
+		}
+	}
+
+	return half
 }

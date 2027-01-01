@@ -18,6 +18,8 @@ import type {
 import { useProjectStore } from '../../stores/project'
 import { useNotificationStore } from '../../stores/notification'
 import { encodeRef, useCompareStore } from '../../stores/compare'
+import { useRuleDraftStore } from '../../stores/ruleDraft'
+import { replayRule } from '../../composables/ruleFromEntry'
 import { useConfirm } from '../../composables/useConfirm'
 import { useLiveEvents } from '../../composables/useLiveEvents'
 import { useRouteSelection } from '../../composables/useRouteSelection'
@@ -53,6 +55,7 @@ type LogTab = 'log' | 'saved'
 const projects = useProjectStore()
 const notify = useNotificationStore()
 const compare = useCompareStore()
+const ruleDraft = useRuleDraftStore()
 const router = useRouter()
 const { confirm } = useConfirm()
 const { selectedId, select, clear: clearSelection } = useRouteSelection('/logs')
@@ -382,6 +385,12 @@ function compareSelected() {
   const b = encodeRef({ kind: 'log', id: otherId.value, label: '' })
 
   void router.push(`/compare?a=${a}&b=${b}`)
+}
+
+// A rule that answers from what the filter selects, opened in the editor.
+function replayThese() {
+  ruleDraft.offer(replayRule(search.value, search.value ? '' : 'Replay the log'))
+  void router.push('/rules')
 }
 
 // The filter box, focused from the keyboard. Found in the DOM because
@@ -877,6 +886,15 @@ watch(selectedId, (id) => void loadEntry(id))
           Import HAR
           <span class="menu-hint">adds to this log</span>
         </button>
+        <button
+          type="button"
+          class="menu-item"
+          :disabled="gated || entries.length === 0"
+          @click="replayThese"
+        >
+          {{ search ? 'Replay filtered...' : 'Replay the log...' }}
+          <span class="menu-hint">a rule that answers from it</span>
+        </button>
         <hr class="menu-sep" />
         <button type="button" class="menu-item" :disabled="gated" @click="openTop('duration')">
           Slowest exchanges
@@ -1065,6 +1083,9 @@ watch(selectedId, (id) => void loadEntry(id))
                 <span v-else-if="e.response_size">{{ humanSize(e.response_size) }}</span>
                 <span v-if="e.websocket">ws {{ e.messages ?? 0 }}</span>
                 <span v-else-if="e.streamed">stream</span>
+                <span v-if="e.rules" class="gql-chip" title="Rules acted on this exchange">
+                  {{ e.rules }} {{ e.rules === 1 ? 'rule' : 'rules' }}
+                </span>
               </template>
             </ListRow>
             <div v-if="more" class="list-more">

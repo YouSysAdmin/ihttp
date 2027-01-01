@@ -179,7 +179,8 @@ is what PowerShell accepts.
 The Actions menu on an entry: copy the URL, copy as `curl`, copy as
 `fetch()`, save it, send it to the [Sender](tools.md#sender) or the
 [Automation](tools.md#automation), pin it as A for a
-[comparison](tools.md#compare), or delete it. `Delete` and `Backspace`
+[comparison](tools.md#compare), start a [rule](rules.md#starting-from-the-log)
+from it, or delete it. `Delete` and `Backspace`
 do the same, unless you are typing or a dialog is open.
 
 ## Marks

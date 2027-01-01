@@ -34,6 +34,36 @@ answer back. The first such answer wins.
 
 Switch a rule off to keep it without applying it.
 
+### Some of the matches
+
+Two numbers narrow a rule to some of what it matches, for a client that
+retries and would get the same answer every time:
+
+- **Only every Nth match**: 3 acts on the third, the sixth and so on.
+- **At most this many times**: 2 with a blocked 503 fails twice and then
+  recovers.
+
+Together they pick one: every 3, 1 time is the third request and never
+again. Set a **method** too, since a browser's preflight `OPTIONS`
+matches the same URL and is counted.
+
+### Did it act
+
+The **Acted** column says how many times a rule acted and when it last
+did. A rule that used up its times is marked `done`. **Start over**
+counts from zero again, and so does editing the rule or switching it on.
+The counts live while the project is open and are not stored.
+
+The other way round, an entry in the log names the rules that acted on
+it, and `req.rule = mock` finds them all.
+
+## Starting from the log
+
+The **Actions** menu of a log entry opens a rule that is already filled
+in: **Mock this response**, **Send this host to localhost** and **Block
+this host**. Check it, change it and save. A binary body is not put in
+an editor, so a mock of one answers from the log entry itself.
+
 ## What a rule can do
 
 ### Answer instead of the backend
@@ -43,6 +73,9 @@ Switch a rule off to keep it without applying it.
 | **Mock response**    | a status, headers and a body of your own. The backend is not called                        |
 | **Serve local file** | a file from disk, content type from the extension                                          |
 | **Block**            | a status instead of the backend, 502 when not set, with a line naming the rule that did it |
+
+**Answer from the log** is the fourth, and has a
+[section of its own](#replay-a-recording).
 
 Mocked and blocked exchanges are logged like real ones and can be
 intercepted like real ones - so what you arranged is visible rather than
@@ -123,6 +156,38 @@ before it, which is why it works on a **streamed** body too: an event
 stream can be made to trickle. A delay cannot do that, because by then
 the frames are already going out.
 
+## Replay a recording
+
+**Answer from the log** gives a request the response the same request
+got when it was recorded. Record a session, or import somebody's HAR,
+and the scenario runs without its backend.
+
+1. Import the HAR on the Request log page. Its entries are tagged
+   `imported`.
+2. Filter for `req.tag = imported` and choose **Log > Replay filtered**.
+3. Save the rule.
+
+**The same request** is the same method and URL with the same body. When
+there is none, the body may differ, and then the query as well. A
+GraphQL operation is only ever answered by a recording of that
+operation.
+
+A request that was recorded **several times** gets those responses in
+order, and the last one from then on. Start the rule over to begin at
+the first one again.
+
+A request that was **not recorded** goes to the backend, or is refused
+with a 502 when the rule says so. Refusing shows what the recording
+lacks.
+
+Worth knowing:
+
+- The rule reads the log, so clearing the log takes the recording away.
+  Save the entries to keep them.
+- What a replay answered is logged, and is not used as a recording.
+- A streamed or truncated response was never whole in the log, and a
+  WebSocket connection is not an answer, so neither is replayed.
+
 ## What a rule cannot do to a streamed response
 
 `Set response status` and `Replace in response body` are skipped on a
@@ -187,5 +252,6 @@ Action:       Throttle response, 50000 bytes a second
 ```
 Method:       POST
 Filter:       req.header.authorization exists
-Action:       Set response status, 503
+At most:      2 times
+Action:       Block, 503
 ```

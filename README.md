@@ -366,6 +366,9 @@ frontend can be worked on without the whole backend running:
 - **Block** - answer with a status instead of calling the backend, 502 by
   default, with a line saying which rule did it. For making a dependency
   fail on purpose.
+- **Answer from the log** - give a request the response it got when it
+  was recorded. Import a HAR and the whole scenario runs without its
+  backend.
 - **Delay request** - a slow backend on demand. **Delay response** holds
   the answer back instead, which is what a slow link looks like.
 - **Throttle response** - pace the answer at so many bytes a second. It
@@ -387,7 +390,11 @@ same language as the log, so a rule can say what a URL pattern cannot:
 `req.header.authorization exists`, `req.body contains password`,
 `req.size > 1mb`. It is decided on the request alone, since a rule runs
 before the response exists, so `res.*` keys are refused when the rule is
-saved. Rules run in order, and mocked and blocked exchanges are logged
+saved. A rule can also act on every Nth match, or a number of times and
+no more, which is how a retry is tested. The page counts how often each
+one acted, and a log entry names the rules that acted on it. Its Actions
+menu starts a rule from it, a mock of the response or a block of the
+host. Rules run in order, and mocked and blocked exchanges are logged
 like real ones.
 
 ## Tools
@@ -515,7 +522,7 @@ Fields: `req.id`, `req.method`, `req.url`, `req.scheme`, `req.host`,
 `req.cookie.<name>`, `req.query.<name>`, `req.form.<name>`,
 `req.websocket`, `req.grpcService`, `req.grpcMethod`, `req.gqlType`,
 `req.gqlName`, `req.tunnel`, and on a log entry `req.tag`, `req.note`,
-`req.color`.
+`req.color`, `req.rule`.
 
 On the response side `res.statusCode`, `res.statusReason`, `res.proto`,
 `res.body`, `res.size`, `res.duration`, `res.type`, `res.mime`,

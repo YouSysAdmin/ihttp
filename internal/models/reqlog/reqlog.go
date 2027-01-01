@@ -36,6 +36,11 @@ type Entry struct {
 	Note  string   `json:"note,omitempty"`
 	Color string   `json:"color,omitempty"`
 
+	// Rules are the rules that applied to the exchange, named as they
+	// were then, so a response that did not come from the backend says
+	// so. Not exported to a HAR.
+	Rules []AppliedRule `json:"rules,omitempty"`
+
 	// Saved keeps the entry out of Clear and gives it a place in the
 	// saved view, so a log can be emptied and what mattered stays.
 	Saved   bool      `json:"saved,omitzero"`
@@ -64,6 +69,13 @@ type Entry struct {
 	// above the store - the console, the filter, an export - ever sees
 	// an entry whose body is elsewhere.
 	BodyRef string `json:"body_ref,omitempty"`
+}
+
+// AppliedRule names a rule that acted on an exchange.
+type AppliedRule struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Action string `json:"action"`
 }
 
 // WebSocketInfo is what an entry knows about the connection it became.
@@ -346,6 +358,9 @@ type Summary struct {
 	Messages  int  `json:"messages,omitzero"`
 
 	Saved bool `json:"saved,omitzero"`
+
+	// Rules is how many rules applied to the exchange.
+	Rules int `json:"rules,omitzero"`
 }
 
 // Summarize projects an Entry onto its list row.
@@ -360,6 +375,7 @@ func (e Entry) Summarize() Summary {
 		Tags:      e.Tags,
 		Color:     e.Color,
 		Saved:     e.Saved,
+		Rules:     len(e.Rules),
 	}
 
 	if e.Response != nil {

@@ -191,6 +191,15 @@ type Rule struct {
 	// `req.size > 1mb` - without a second matching language.
 	Filter string `json:"filter,omitempty"`
 
+	// Every applies the rule to each Nth match only, Times to that many
+	// matches and no more. Zero is no condition. Together they say "the
+	// third request and never again": Every 3, Times 1. For a client that
+	// retries, which an answer that is always the same cannot test.
+	//
+	// The counting is runtime state of the rules hook and is not stored.
+	Every int `json:"every,omitzero"`
+	Times int `json:"times,omitzero"`
+
 	Action RuleAction `json:"action"`
 }
 
@@ -262,6 +271,14 @@ const (
 	// one writes the text you typed, and this one writes what the
 	// traffic said.
 	ActionCapture RuleActionType = "capture"
+
+	// ActionReplay answers from the request log: the entries Query
+	// selects are a recorded backend, and a request is given the response
+	// the same request got then. A request recorded several times is
+	// given those responses in order, and the last one from then on.
+	// Strict refuses a request with no recording, which otherwise goes to
+	// the backend.
+	ActionReplay RuleActionType = "replay"
 )
 
 // Header is one header of a rule action: a name and value for the mock
@@ -323,6 +340,11 @@ type RuleAction struct {
 	// not, and the field as it stands when there is no pattern.
 	From string `json:"from,omitempty"`
 	Name string `json:"name,omitempty"`
+
+	// Replay: a filter over the log, empty for all of it, and whether a
+	// request with no recording is refused.
+	Query  string `json:"query,omitempty"`
+	Strict bool   `json:"strict,omitzero"`
 }
 
 // Normalize moves the single header or replacement of an older rule into

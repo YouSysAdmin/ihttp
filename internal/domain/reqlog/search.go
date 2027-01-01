@@ -26,6 +26,7 @@ func Subject(e reqlog.Entry) filter.Subject {
 		Tags:      e.Tags,
 		Note:      e.Note,
 		Color:     e.Color,
+		Rules:     ruleNames(e.Rules),
 	}
 
 	var res *filter.Response
@@ -59,6 +60,21 @@ func Subject(e reqlog.Entry) filter.Subject {
 	}
 
 	return subject
+}
+
+// ruleNames is what req.rule finds: a rule by its name or its action.
+func ruleNames(rules []reqlog.AppliedRule) []string {
+	var out []string
+
+	for _, r := range rules {
+		if r.Name != "" {
+			out = append(out, r.Name)
+		}
+
+		out = append(out, r.Action)
+	}
+
+	return out
 }
 
 // filterTimings hands the stored breakdown to the filter in its own
