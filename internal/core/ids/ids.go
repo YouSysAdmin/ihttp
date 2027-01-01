@@ -27,10 +27,7 @@ func New() string {
 func NewAt(t time.Time) string {
 	u := uuid.NewV7()
 
-	ms := t.UnixMilli()
-	if ms < 0 {
-		ms = 0
-	}
+	ms := max(t.UnixMilli(), 0)
 
 	for i := range 6 {
 		u[i] = byte(ms >> (40 - 8*i))

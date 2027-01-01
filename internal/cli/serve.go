@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -127,9 +128,9 @@ func runServe(ctx context.Context, o serveOptions) error {
 	}
 
 	o.dataDir = expandHome(o.dataDir)
-	dbPath := firstNonEmpty(expandHome(o.dbPath), filepath.Join(o.dataDir, "ihttp.db"))
-	caCert := firstNonEmpty(expandHome(o.caCert), filepath.Join(o.dataDir, "ca.pem"))
-	caKey := firstNonEmpty(expandHome(o.caKey), filepath.Join(o.dataDir, "ca_key.pem"))
+	dbPath := cmp.Or(expandHome(o.dbPath), filepath.Join(o.dataDir, "ihttp.db"))
+	caCert := cmp.Or(expandHome(o.caCert), filepath.Join(o.dataDir, "ca.pem"))
+	caKey := cmp.Or(expandHome(o.caKey), filepath.Join(o.dataDir, "ca_key.pem"))
 
 	log.Debug("resolved paths", "data_dir", o.dataDir, "db", dbPath, "ca_cert", caCert, "ca_key", caKey)
 	log.Debug("options", "max_body_mb", o.maxBodyMB, "insecure", o.insecure, "h2", o.h2,
@@ -513,14 +514,4 @@ func browserURL(addr string) string {
 	}
 
 	return "http://" + host + ":" + port
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-
-	return ""
 }

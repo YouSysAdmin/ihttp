@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -91,7 +92,7 @@ Routing is all this prepares. A runtime still decides for itself:
 				shell = guessShell()
 			}
 
-			ca := firstNonEmpty(expandHome(caCert), filepath.Join(expandHome(dataDir), "ca.pem"))
+			ca := cmp.Or(expandHome(caCert), filepath.Join(expandHome(dataDir), "ca.pem"))
 
 			out, err := renderEnv(shell, envVars(proxyURL, addr, ca, replaceCABundle), unset)
 			if err != nil {
@@ -246,7 +247,7 @@ func hostPort(proxyURL string) (host, port string) {
 				port = p
 			}
 
-			return host, firstNonEmpty(port, "80")
+			return host, cmp.Or(port, "80")
 		}
 	}
 

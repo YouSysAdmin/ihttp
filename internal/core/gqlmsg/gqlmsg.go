@@ -349,12 +349,12 @@ func skipBlock(s string) string {
 // starts at i, handling both a block string and an escape.
 func skipString(s string, i int) (int, bool) {
 	if strings.HasPrefix(s[i:], `"""`) {
-		at := strings.Index(s[i+3:], `"""`)
-		if at < 0 {
+		block, _, ok := strings.Cut(s[i+3:], `"""`)
+		if !ok {
 			return 0, false
 		}
 
-		return i + 3 + at + 2, true
+		return i + 3 + len(block) + 2, true
 	}
 
 	for j := i + 1; j < len(s); j++ {

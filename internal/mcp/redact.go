@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/yousysadmin/ihttp/internal/core/httpmsg"
@@ -111,13 +112,7 @@ func (r Redactor) URL(raw string) string {
 func isSecretHeader(name string) bool {
 	name = strings.ToLower(strings.TrimSpace(name))
 
-	for _, s := range secretHeaders {
-		if name == s {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(secretHeaders, name)
 }
 
 func isSecretish(name string) bool {

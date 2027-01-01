@@ -51,13 +51,13 @@ func lex(input string) ([]token, error) {
 			emit(tokComma, ",", 0, pos)
 			pos += width
 		case r == '"':
-			end := strings.IndexByte(input[pos+1:], '"')
-			if end < 0 {
+			quoted, _, ok := strings.Cut(input[pos+1:], `"`)
+			if !ok {
 				return nil, fmt.Errorf("%w: unclosed quote at %d", ErrInvalid, pos)
 			}
 
-			emit(tokString, input[pos+1:pos+1+end], 0, pos)
-			pos += end + 2
+			emit(tokString, quoted, 0, pos)
+			pos += len(quoted) + 2
 		case r == '=' || r == '!' || r == '<' || r == '>':
 			op, n, err := lexOperator(input[pos:])
 			if err != nil {

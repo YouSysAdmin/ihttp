@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"os"
@@ -41,7 +42,7 @@ func newBrowserCmd() *cobra.Command {
 				Kind:       kind,
 				ProxyURL:   proxyURL,
 				OpenURL:    open,
-				CACertPath: firstNonEmpty(expandHome(caCert), filepath.Join(expandHome(dataDir), "ca.pem")),
+				CACertPath: cmp.Or(expandHome(caCert), filepath.Join(expandHome(dataDir), "ca.pem")),
 				Log:        slog.Default(),
 			})
 			if err != nil {

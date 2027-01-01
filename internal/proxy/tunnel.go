@@ -58,19 +58,16 @@ type TunnelHook interface {
 func relayTunnel(client, upstream net.Conn, t *Tunnel) {
 	var (
 		wg            sync.WaitGroup
-		once          sync.Once
 		out, in       int64
 		errOut, errIn error
 	)
 
 	// Closing both ends is what unblocks the other direction, and it is
 	// also why that direction then reports a closed connection.
-	stop := func() {
-		once.Do(func() {
-			_ = client.Close()
-			_ = upstream.Close()
-		})
-	}
+	stop := sync.OnceFunc(func() {
+		_ = client.Close()
+		_ = upstream.Close()
+	})
 
 	wg.Go(func() {
 		defer stop()

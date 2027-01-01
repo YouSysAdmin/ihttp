@@ -1,6 +1,7 @@
 package reqlog
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -191,9 +192,9 @@ func (s *Service) entryFromHAR(in harInEntry, projectID string) reqlog.Entry {
 		ID:        ids.NewAt(started),
 		ProjectID: projectID,
 		CreatedAt: started,
-		Method:    firstNonEmptyStr(in.Request.Method, http.MethodGet),
+		Method:    cmp.Or(in.Request.Method, http.MethodGet),
 		URL:       in.Request.URL,
-		Proto:     firstNonEmptyStr(in.Request.HTTPVersion, "HTTP/1.1"),
+		Proto:     cmp.Or(in.Request.HTTPVersion, "HTTP/1.1"),
 		Headers:   harHeadersIn(in.Request.Headers),
 		Tags:      []string{ImportedTag},
 	}
@@ -218,9 +219,9 @@ func (s *Service) entryFromHAR(in harInEntry, projectID string) reqlog.Entry {
 	}
 
 	res := &reqlog.Response{
-		Proto:      firstNonEmptyStr(in.Response.HTTPVersion, entry.Proto),
+		Proto:      cmp.Or(in.Response.HTTPVersion, entry.Proto),
 		StatusCode: in.Response.Status,
-		Status:     firstNonEmptyStr(in.Response.StatusText, http.StatusText(in.Response.Status)),
+		Status:     cmp.Or(in.Response.StatusText, http.StatusText(in.Response.Status)),
 		Headers:    harHeadersIn(in.Response.Headers),
 		Body:       harBodyIn(in.Response.Content.Text, in.Response.Content.Encoding),
 		ReceivedAt: started.Add(time.Duration(in.Time) * time.Millisecond),
@@ -334,14 +335,4 @@ func harTime(s string) time.Time {
 	}
 
 	return time.Now().UTC()
-}
-
-func firstNonEmptyStr(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-
-	return ""
 }

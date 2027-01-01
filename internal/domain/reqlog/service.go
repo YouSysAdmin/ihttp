@@ -282,8 +282,8 @@ func urlHost(rawURL string) string {
 
 	// An IPv6 host keeps its brackets in a URL, and its colons are not
 	// a port separator.
-	if strings.HasPrefix(rest, "[") {
-		if host, _, ok := strings.Cut(strings.TrimPrefix(rest, "["), "]"); ok {
+	if bracketed, ok := strings.CutPrefix(rest, "["); ok {
+		if host, _, ok := strings.Cut(bracketed, "]"); ok {
 			return strings.ToLower(host)
 		}
 	}

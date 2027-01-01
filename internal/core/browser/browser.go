@@ -335,12 +335,12 @@ func macBundle(bin string) string {
 
 	const marker = ".app/Contents/MacOS/"
 
-	i := strings.Index(bin, marker)
-	if i < 0 {
+	bundle, _, ok := strings.Cut(bin, marker)
+	if !ok {
 		return ""
 	}
 
-	return bin[:i+len(".app")]
+	return bundle + ".app"
 }
 
 // terminateByProfile sends TERM to every process running bin on profile

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"os"
@@ -40,7 +41,7 @@ func addCertFlags(cmd *cobra.Command, o *certOptions) {
 }
 
 func (o certOptions) path() string {
-	return firstNonEmpty(expandHome(o.caCert), filepath.Join(expandHome(o.dataDir), "ca.pem"))
+	return cmp.Or(expandHome(o.caCert), filepath.Join(expandHome(o.dataDir), "ca.pem"))
 }
 
 func (o certOptions) truststoreOptions() []truststore.Option {

@@ -170,8 +170,7 @@ func decodeArgs(args jsontext.Value, out any) error {
 		return nil
 	}
 
-	var semantic *json.SemanticError
-	if errors.As(err, &semantic) && errors.Is(semantic.Err, json.ErrUnknownName) {
+	if semantic, ok := errors.AsType[*json.SemanticError](err); ok && errors.Is(semantic.Err, json.ErrUnknownName) {
 		return fmt.Errorf("%s is not an argument this tool takes - the tool's inputSchema lists the ones it does",
 			semantic.JSONPointer)
 	}

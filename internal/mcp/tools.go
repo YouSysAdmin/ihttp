@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
@@ -593,8 +594,8 @@ func senderSendTool(c *Client, r Redactor) Tool {
 
 				edit := map[string]any{
 					"id":      id,
-					"method":  firstNonEmpty(in.Method, current.Request.Method),
-					"url":     firstNonEmpty(in.URL, current.Request.URL),
+					"method":  cmp.Or(in.Method, current.Request.Method),
+					"url":     cmp.Or(in.URL, current.Request.URL),
 					"proto":   current.Request.Proto,
 					"headers": current.Request.Headers,
 				}
@@ -764,14 +765,4 @@ func writeBody(b *strings.Builder, label string, body httpmsg.Body, binary, trun
 	case cut:
 		fmt.Fprintf(b, "(shown to %d bytes)\n", bodyInline)
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-
-	return ""
 }
