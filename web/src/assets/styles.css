@@ -2683,6 +2683,38 @@ input[type='checkbox']:checked::before {
   white-space: nowrap;
 }
 
+/* The second row of a comparison, and the bar that offers it. */
+.log-row.marked {
+  box-shadow: inset 0 0 0 1px var(--info-fg);
+}
+.compare-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-primary);
+  background: var(--bg-secondary);
+}
+
+/* The phone card: the code beside what it stands for. The code is black
+   on white in both themes, which is what a camera reads. */
+.phone {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+.phone-qr {
+  flex: none;
+  width: 200px;
+  height: 200px;
+  border-radius: var(--radius);
+  background: #fff;
+  fill: #000;
+}
+
 /* Marks on a log entry: a color stripe on the row, tag chips, swatches.
    The hues are fixed, a mark means the same thing in both themes. */
 .mark-red {

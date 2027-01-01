@@ -88,6 +88,26 @@ proxy too. They work, they are just noise in the log. The alternative -
 a bare host - would stop a local app under test from being proxied at
 all, which is worse.
 
+## A phone or a tablet
+
+**Workspace > Setup** has a QR code. Scan it with the device on the same
+network and it opens a page the proxy serves itself, with the
+certificate and the steps for iOS and Android.
+
+By hand: in the settings of the Wi-Fi network set the proxy to manual,
+with this machine's address and port 6080, then open
+`http://<address>:6080/` and install the certificate. On iOS it also has
+to be switched on, under General, About, Certificate Trust Settings.
+
+- The proxy has to listen on the network, which it does by default.
+  With `--proxy-addr 127.0.0.1:6080` no other device reaches it.
+- A firewall on this machine, or a guest network that keeps its devices
+  apart, looks like a page that never opens.
+- **Android apps** trust a certificate installed by hand only when they
+  were built to. The browser does, most apps do not.
+- Take the proxy off again afterwards, or the device is offline without
+  ihttp.
+
 ## Per runtime
 
 Routing is all the environment prepares. Each runtime still decides for

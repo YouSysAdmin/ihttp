@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/yousysadmin/ihttp/master/scripts/in
 ```
 
 It checks the archive against the release's `checksums.sha256` before
-installing. The directory has to be on your `PATH`.
+installing, and says so when the directory is not on your `PATH`.
 
 Or build it:
 

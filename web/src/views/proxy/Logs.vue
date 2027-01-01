@@ -4,6 +4,7 @@
 // lives in the URL so a link to one entry opens straight at it. Saved
 // entries live in their own view, out of the log and out of Clear log.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { reqlogsApi } from '../../api/reqlogs'
 import { projectsApi } from '../../api/projects'
 import { apiErrorMessage } from '../../api/client'
@@ -16,7 +17,7 @@ import type {
 } from '../../api/types'
 import { useProjectStore } from '../../stores/project'
 import { useNotificationStore } from '../../stores/notification'
-import { useCompareStore } from '../../stores/compare'
+import { encodeRef, useCompareStore } from '../../stores/compare'
 import { useConfirm } from '../../composables/useConfirm'
 import { useLiveEvents } from '../../composables/useLiveEvents'
 import { useRouteSelection } from '../../composables/useRouteSelection'
@@ -52,6 +53,7 @@ type LogTab = 'log' | 'saved'
 const projects = useProjectStore()
 const notify = useNotificationStore()
 const compare = useCompareStore()
+const router = useRouter()
 const { confirm } = useConfirm()
 const { selectedId, select, clear: clearSelection } = useRouteSelection('/logs')
 
@@ -356,6 +358,32 @@ function step(by: number) {
   if (next) select(next.id)
 }
 
+// Two rows compared without pinning: the selected one is A, and a click
+// with Ctrl or Cmd on another makes that one B. The same click again, or
+// a plain one, lets go of it.
+const otherId = ref('')
+
+function onRowClick(id: string, event: MouseEvent) {
+  const picks = (event.ctrlKey || event.metaKey) && selectedId.value && id !== selectedId.value
+
+  if (picks) {
+    otherId.value = otherId.value === id ? '' : id
+
+    return
+  }
+
+  select(id)
+}
+
+watch(selectedId, () => (otherId.value = ''))
+
+function compareSelected() {
+  const a = encodeRef({ kind: 'log', id: selectedId.value, label: '' })
+  const b = encodeRef({ kind: 'log', id: otherId.value, label: '' })
+
+  void router.push(`/compare?a=${a}&b=${b}`)
+}
+
 // The filter box, focused from the keyboard. Found in the DOM because
 // the box belongs to SearchBar and one shortcut is not a reason to
 // thread a ref through it.
@@ -388,6 +416,12 @@ useShortcuts([
     run: () => {
       if (entry.value) void removeEntry(entry.value.id)
     },
+  },
+  {
+    keys: 'c',
+    label: 'Compare the two picked entries (Ctrl or Cmd click picks the second)',
+    when: () => !!selectedId.value && !!otherId.value,
+    run: compareSelected,
   },
   {
     keys: 'h',
@@ -761,6 +795,7 @@ useLiveEvents({
 
     const gone = new Set(d.ids)
     entries.value = entries.value.filter((e) => !gone.has(e.id))
+    if (gone.has(otherId.value)) otherId.value = ''
     if (entry.value && gone.has(entry.value.id)) {
       entry.value = null
       clearSelection()
@@ -978,6 +1013,15 @@ watch(selectedId, (id) => void loadEntry(id))
             @mute="setMuted"
             @refresh="loadHosts"
           />
+          <div v-if="otherId" class="compare-bar">
+            <span class="text-sm">2 entries picked</span>
+            <button type="button" class="btn btn-primary btn-sm" @click="compareSelected">
+              Compare
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" @click="otherId = ''">
+              Clear
+            </button>
+          </div>
           <LoadingBlock v-if="loading" />
           <EmptyState
             v-else-if="entries.length === 0"
@@ -1000,9 +1044,10 @@ watch(selectedId, (id) => void loadEntry(id))
               :status-code="e.status_code"
               :status-reason="e.status"
               :selected="e.id === selectedId"
+              :marked="e.id === otherId"
               :color="e.color"
               :tags="e.tags"
-              @select="select(e.id)"
+              @select="onRowClick(e.id, $event)"
             >
               <template #meta>
                 <span v-if="e.duration_ms != null && e.status_code">{{ e.duration_ms }} ms</span>

@@ -227,7 +227,8 @@ func New(t *testing.T, opts ...Option) *Stack {
 	consoleSrv := httptest.NewServer(server.New("", server.Deps{
 		Projects: projects, ReqLogs: logs, Intercept: interceptor, Sender: sending, Automation: automating,
 		Transfer: transferring, Schemas: schemas, Upstreams: ways, Instance: settings, Rules: ruleHook,
-		CA: ca, Bus: bus, Logger: log,
+		Info: server.Info{ProxyAddr: proxySrv.Listener.Addr().String()},
+		CA:   ca, Bus: bus, Logger: log,
 	}).Handler)
 	t.Cleanup(consoleSrv.Close)
 

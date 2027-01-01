@@ -14,6 +14,8 @@ withDefaults(
     // When it happened, shown as a clock in the meta line.
     time: string
     selected?: boolean
+    // Picked beside the selected one, for a comparison.
+    marked?: boolean
     // The status pill. Omit both to show no pill at all.
     statusCode?: number
     statusReason?: string
@@ -28,6 +30,7 @@ withDefaults(
   }>(),
   {
     selected: false,
+    marked: false,
     statusCode: undefined,
     statusReason: '',
     badge: '',
@@ -37,11 +40,16 @@ withDefaults(
   },
 )
 
-defineEmits<{ (e: 'select'): void }>()
+defineEmits<{ (e: 'select', event: MouseEvent): void }>()
 </script>
 
 <template>
-  <button type="button" class="log-row" :class="{ selected }" @click="$emit('select')">
+  <button
+    type="button"
+    class="log-row"
+    :class="{ selected, marked }"
+    @click="$emit('select', $event)"
+  >
     <span v-if="color" class="log-row-stripe" :class="`mark-${color}`" aria-hidden="true"></span>
     <div class="log-row-top">
       <MethodBadge :method="method" />

@@ -82,6 +82,9 @@ then JSON pretty, or gzip decompress then JWT decode.
 Pin any exchange as **A** - from the log, the sender or an automation
 result - then choose **Compare with A** on another.
 
+In the log two entries need no pin: select one, **Ctrl/Cmd+click**
+another and press **Compare**, or `c`.
+
 The two are shown side by side or as a unified diff: the status line and
 the headers first, then the bodies, with JSON pretty-printed on both
 sides so the diff is about content rather than formatting. Binary bodies

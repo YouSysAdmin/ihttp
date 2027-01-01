@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"html/template"
+	"net"
 	"net/http"
+	"net/netip"
 
 	"github.com/yousysadmin/ihttp/internal/core/certgen"
 )
@@ -27,6 +29,8 @@ var landingPage = template.Must(template.New("landing").Parse(`<!doctype html>
   a.btn { display: inline-block; padding: .55rem 1rem; border-radius: .5rem; border: 1px solid currentColor;
           text-decoration: none; color: inherit; margin-right: .5rem; }
   code { font-family: ui-monospace, Menlo, monospace; }
+  h2 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+  ol { margin: .25rem 0; padding-left: 1.25rem; opacity: .8; }
 </style>
 </head>
 <body>
@@ -34,12 +38,39 @@ var landingPage = template.Must(template.New("landing").Parse(`<!doctype html>
 <p>This port is the MITM proxy. Point a browser or a tool at it and open the console to see what passes through.</p>
 <p>
   {{if .Console}}<a class="btn" href="{{.Console}}">Open the console</a>{{end}}
-  <a class="btn" href="/ca.pem" download="ihttp-ca.pem">Download the CA certificate</a>
+  <a class="btn" href="{{if .Remote}}/ca.crt{{else}}/ca.pem{{end}}">Download the CA certificate</a>
 </p>
+{{if .Host}}
+<h2>On this device</h2>
+<ol>
+  <li>In the settings of the Wi-Fi network set the proxy to manual: server <code>{{.Host}}</code>, port <code>{{.Port}}</code>.</li>
+  <li>Download the certificate above and install it.
+    On iOS: Settings, Profile Downloaded, then General, About, Certificate Trust Settings, and switch it on.
+    On Android: Settings, Security, Install a certificate, CA certificate.</li>
+  <li>Take the proxy off again when you are done, or the device is offline without ihttp.</li>
+</ol>
+<p>Android apps trust a certificate installed this way only when they were built to, which most are not. Browsers do.</p>
+{{else}}
 <p>Install the certificate in your trust store so HTTPS sites load without warnings, or run <code>ihttp cert install</code>.</p>
+{{end}}
 </body>
 </html>
 `))
+
+// landing fills the page. Remote is a visitor from another device, and
+// Host and Port tell them where the proxy is, when they came to it by its
+// address and not through it.
+type landing struct {
+	Console    string
+	Remote     bool
+	Host, Port string
+}
+
+func fromHere(r *http.Request) bool {
+	addr, err := netip.ParseAddrPort(r.RemoteAddr)
+
+	return err != nil || addr.Addr().Unmap().IsLoopback()
+}
 
 // newLanding answers requests addressed to the proxy itself.
 func newLanding(ca *certgen.Authority, consoleURL string) http.Handler {
@@ -51,9 +82,27 @@ func newLanding(ca *certgen.Authority, consoleURL string) http.Handler {
 		_, _ = w.Write(ca.CAPEM())
 	})
 
+	// The type a phone takes for a certificate to install rather than for
+	// a file to keep.
+	mux.HandleFunc("GET /ca.crt", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-x509-ca-cert")
+		w.Header().Set("Content-Disposition", `attachment; filename="ihttp-ca.crt"`)
+		_, _ = w.Write(ca.CAPEM())
+	})
+
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = landingPage.Execute(w, struct{ Console string }{consoleURL})
+
+		page := landing{Console: consoleURL}
+
+		// From another device the console is out of reach, since it only
+		// listens here, and what to type is the address that was opened.
+		if !fromHere(r) {
+			page.Console, page.Remote = "", true
+			page.Host, page.Port, _ = net.SplitHostPort(r.Host)
+		}
+
+		_ = landingPage.Execute(w, page)
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

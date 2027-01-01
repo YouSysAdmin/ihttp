@@ -12,6 +12,7 @@ require (
 	github.com/yousysadmin/go-logger v1.0.1
 	go.etcd.io/bbolt v1.5.1
 	google.golang.org/protobuf v1.36.12
+	rsc.io/qr v0.2.0
 )
 
 require (

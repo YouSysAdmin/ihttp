@@ -194,7 +194,8 @@ const note = computed(() => {
   <div class="filter-help">
     <p class="filter-help-lead">
       A bare word matches any field that contains it. A comparison names a field. A value with
-      spaces or <code>=</code> goes in quotes. {{ note }}
+      spaces or <code>=</code> goes in quotes, and a quote inside them is written <code>\"</code>.
+      {{ note }}
     </p>
 
     <h4 class="filter-help-title">Examples</h4>

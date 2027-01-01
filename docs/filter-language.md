@@ -22,8 +22,10 @@ exchange, ignoring case: the method, the URL, both bodies, both sets of
 headers, the note and the tags. `login` finds every exchange with
 "login" anywhere in it.
 
-A value with spaces or an `=` goes in double quotes. There are no escape
-sequences inside quotes - the closing quote is the next one.
+A value with spaces or an `=` goes in double quotes. A quote inside them is
+written `\"`, so JSON can be searched for as it is:
+`res.body contains "{\"status\":\"failed\"}"`. Every other backslash is
+itself, which is what a regular expression wants: `"api\.example\.com"`.
 
 ## Operators
 

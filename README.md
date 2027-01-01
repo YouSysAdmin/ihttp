@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/yousysadmin/ihttp/master/scripts/in
 ```
 
 It checks the archive against the release's `checksums.sha256` before
-installing. The directory has to be on your `PATH`.
+installing, and says so when the directory is not on your `PATH`.
 
 ```sh
 # In the future :)
@@ -431,7 +431,8 @@ page.
 ### Compare
 
 Pin any exchange as A from the log, the sender or an automation result,
-then choose Compare with A on another. The two are shown side by side or
+then choose Compare with A on another. In the log, Ctrl/Cmd+click a
+second entry instead. The two are shown side by side or
 as a unified diff, status and headers first, then the bodies, with JSON
 pretty-printed on both sides. Binary bodies compare by size and SHA-256.
 
@@ -530,7 +531,7 @@ that was not measured answers nothing for these rather than zero, so
 `res.tls > 200ms` never matches a request that did no handshake.
 
 Adjacent terms are ANDed, parentheses group, a value with spaces or `=`
-goes in quotes. Methods, hosts, schemes and types compare without regard
+goes in quotes, and a quote inside them is written `\"`. Methods, hosts, schemes and types compare without regard
 to case.
 
 The request log's **ignore filter** (Request log > Filter options) drops

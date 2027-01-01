@@ -47,6 +47,20 @@ execute() {
   install -d "${BINDIR}"
   install "${tmpdir}/${BINARY}" "${BINDIR}/"
   log_info "installed ${BINDIR}/${BINARY}"
+  path_hint
+}
+# a shell that does not look in BINDIR says "command not found" next
+path_hint() {
+  # as PATH would have it: absolute, which a BINDIR of ./bin is not
+  dir=$(cd "${BINDIR}" && pwd)
+  case ":${PATH}:" in
+  *":${dir}:"*) return 0 ;;
+  esac
+  log_info "${dir} is not on your PATH. Add it in your shell profile:"
+  case "${SHELL##*/}" in
+  fish) log_info "  fish_add_path ${dir}" ;;
+  *) log_info "  export PATH=\"${dir}:\$PATH\"" ;;
+  esac
 }
 is_supported_platform() {
   platform=$1

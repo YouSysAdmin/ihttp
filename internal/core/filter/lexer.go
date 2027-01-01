@@ -51,13 +51,13 @@ func lex(input string) ([]token, error) {
 			emit(tokComma, ",", 0, pos)
 			pos += width
 		case r == '"':
-			quoted, _, ok := strings.Cut(input[pos+1:], `"`)
+			quoted, n, ok := lexQuoted(input[pos+1:])
 			if !ok {
 				return nil, fmt.Errorf("%w: unclosed quote at %d", ErrInvalid, pos)
 			}
 
 			emit(tokString, quoted, 0, pos)
-			pos += len(quoted) + 2
+			pos += n + 1
 		case r == '=' || r == '!' || r == '<' || r == '>':
 			op, n, err := lexOperator(input[pos:])
 			if err != nil {
@@ -132,4 +132,38 @@ func lexOperator(s string) (Op, int, error) {
 	}
 
 	return 0, 0, fmt.Errorf("invalid operator %q", s[:1])
+}
+
+// lexQuoted reads a quoted value from just past its opening quote, and
+// how many bytes it took with the closing one.
+//
+// A backslash escapes a quote and nothing else, and stays as it is before
+// anything else, itself included: most quoted values are regular
+// expressions, where a backslash already means something. So a quote
+// behind an odd run of them is part of the value.
+func lexQuoted(s string) (value string, n int, ok bool) {
+	var out []byte
+
+	escaped := false
+
+	for i := range len(s) {
+		c := s[i]
+
+		if c == '"' {
+			if !escaped {
+				return string(out), i + 1, true
+			}
+
+			// Over the backslash that escaped it.
+			out[len(out)-1] = c
+			escaped = false
+
+			continue
+		}
+
+		out = append(out, c)
+		escaped = c == '\\' && !escaped
+	}
+
+	return "", 0, false
 }

@@ -23,6 +23,7 @@ func registerRoutes(mux *http.ServeMux, d Deps, closing <-chan struct{}) {
 	h := func(fn response.Handler) http.Handler { return response.Handle(fn) }
 
 	mux.Handle("GET /api/info", h(infoHandler(d)))
+	mux.Handle("GET /api/phone", h(phoneHandler(d)))
 	mux.Handle("GET /api/events", eventStream(d, closing))
 	mux.HandleFunc("GET /api/ca.pem", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/x-pem-file")

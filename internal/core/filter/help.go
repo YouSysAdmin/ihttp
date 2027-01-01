@@ -121,5 +121,7 @@ Worked examples:
   req.tunnel = true                            relayed without decrypting
   res.size > 1mb AND res.duration > 2s         big and slow
 
-A value with spaces or an = goes in double quotes. There are no escapes
-inside quotes: the closing quote is the next one.`
+A value with spaces or an = goes in double quotes. A quote inside them is
+written \". Every other backslash stays as it is, so a regular expression
+needs no doubling:
+  res.body contains "\"status\":\"failed\""`

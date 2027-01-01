@@ -19,6 +19,7 @@ import TabStrip, { type TabItem } from '../../components/TabStrip.vue'
 import Notice from '../../components/Notice.vue'
 import CopyButton from '../../components/CopyButton.vue'
 import LoadingBlock from '../../components/LoadingBlock.vue'
+import PhoneCard from './PhoneCard.vue'
 import { TARGETS, type Facts } from './targets'
 
 const projects = useProjectStore()
@@ -142,6 +143,8 @@ watch(gated, (closed) => {
           </dl>
         </div>
       </div>
+
+      <PhoneCard class="mb-4" />
 
       <TabStrip v-model="which" :tabs="tabs" class="mb-4" />
 

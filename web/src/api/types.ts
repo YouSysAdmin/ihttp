@@ -495,6 +495,22 @@ export interface UpstreamTest {
   error?: string
 }
 
+// Where a phone finds the proxy. The QR code is an SVG path over a grid
+// of size by size modules.
+export interface Phone {
+  // False when the proxy listens on this machine alone.
+  reachable: boolean
+  port: string
+  addresses: PhoneAddress[]
+}
+
+export interface PhoneAddress {
+  interface: string
+  host: string
+  url: string
+  qr: { size: number; path: string }
+}
+
 export const METHODS = [
   'GET',
   'POST',
