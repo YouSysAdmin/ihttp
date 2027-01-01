@@ -139,6 +139,10 @@ function startNew() {
 async function save(): Promise<SenderRequest | null> {
   if (saving.value) return null
   saving.value = true
+  const from = selectedId.value
+  // Before the answer, so what is typed while it is on its way is still
+  // an unsaved change when it lands.
+  dirty.value = false
   try {
     const res = await senderApi.save({
       id: current.value?.id,
@@ -149,11 +153,13 @@ async function save(): Promise<SenderRequest | null> {
       // A binary body is shown, not edited: null keeps the stored bytes.
       body: current.value?.body_binary ? null : body.value,
     })
+    // Another request was opened meanwhile, and the form is that one's.
+    if (selectedId.value !== from) return null
     current.value = res.data.request
-    dirty.value = false
     select(res.data.request.id)
     return res.data.request
   } catch (e) {
+    if (selectedId.value === from) dirty.value = true
     notify.error(apiErrorMessage(e, 'Could not save the request'))
     return null
   } finally {
@@ -162,13 +168,16 @@ async function save(): Promise<SenderRequest | null> {
 }
 
 async function send() {
+  // Enter in the URL field gets here whatever the button says.
+  if (busy.value) return
   busy.value = true
   try {
     const saved = dirty.value || !current.value ? await save() : current.value
     if (!saved) return
     const res = await senderApi.send(saved.id)
+    // Another request was opened meanwhile. The history has the answer.
+    if (current.value?.id !== saved.id) return
     current.value = res.data.request
-    dirty.value = false
     pane.value = 'response'
   } catch (e) {
     notify.error(apiErrorMessage(e, 'The request failed'))

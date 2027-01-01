@@ -130,8 +130,8 @@ async function submit() {
         Show muted hosts
       </label>
       <p class="form-hint">
-        {{ settings.muted_hosts.length }} muted: <code>{{ settings.muted_hosts.join(', ') }}</code
-        >. A muted host is hidden from this list and nothing else - it is still captured, still
+        {{ settings.muted_hosts.length }} muted: <code>{{ settings.muted_hosts.join(', ') }}</code>.
+        A muted host is hidden from this list and nothing else - it is still captured, still
         exported, and found by a filter when this is ticked. Mute and unmute from the Hosts panel.
       </p>
     </div>

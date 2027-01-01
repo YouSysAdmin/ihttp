@@ -15,8 +15,19 @@ function textOf(b: Uint8Array): string {
   return dec.decode(b)
 }
 
+// The bytes as the string btoa takes. Piece by piece, because each byte
+// is an argument of the call and a large input has more than it may take.
+function binaryOf(b: Uint8Array): string {
+  const PIECE = 0x8000
+  let out = ''
+  for (let i = 0; i < b.length; i += PIECE) {
+    out += String.fromCharCode(...b.subarray(i, i + PIECE))
+  }
+  return out
+}
+
 export function base64Encode(s: string, urlSafe = false): string {
-  let out = btoa(String.fromCharCode(...bytesOf(s)))
+  let out = btoa(binaryOf(bytesOf(s)))
   if (urlSafe) out = out.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   return out
 }
@@ -97,7 +108,7 @@ async function pipe(bytes: Uint8Array<ArrayBuffer>, stream: GenericTransformStre
 // gzip, then base64 so the result is text.
 export async function gzipEncode(s: string): Promise<string> {
   const z = await pipe(bytesOf(s), new CompressionStream('gzip'))
-  return btoa(String.fromCharCode(...z))
+  return btoa(binaryOf(z))
 }
 
 // base64 of a gzip stream back to text.

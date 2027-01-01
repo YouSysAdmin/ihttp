@@ -34,8 +34,7 @@ const creds = computed(() => credentialsOf(props.headers, settings.authHeaders))
                 <code>{{ h.name }}</code>
               </td>
               <td class="header-value">
-                <span v-if="h.scheme" class="auth-scheme">{{ h.scheme }}</span
-                >{{ h.credential }}
+                <span v-if="h.scheme" class="auth-scheme">{{ h.scheme }}</span>{{ h.credential }}
               </td>
             </tr>
           </tbody>

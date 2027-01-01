@@ -168,19 +168,31 @@ function params(before?: string) {
 // quiet leaves the loading block alone, for a reload the person did not
 // ask for: a live list that blanks itself every time traffic arrives is
 // unreadable.
-async function load(quiet = false) {
+//
+// It also keeps the older pages that were loaded under the first one,
+// which is all it reads, unless the log lost entries at that end.
+async function load(quiet = false, keepOlder = false) {
   if (!projects.active) return
+  const seq = ++loadSeq
   if (!quiet) loading.value = true
   inFlight = true
   try {
     const res = await reqlogsApi.list(params())
-    entries.value = res.data.entries ?? []
-    more.value = res.data.more
+    // Asked again since, and the later answer is the one to show.
+    if (seq !== loadSeq) return
+    const first = res.data.entries ?? []
+    // Ids sort by time, so what is older than the page is below its last.
+    const last = first.at(-1)?.id
+    const older = keepOlder && res.data.more && last ? entries.value.filter((e) => e.id < last) : []
+    entries.value = first.concat(older)
+    if (older.length === 0) more.value = res.data.more
   } catch (e) {
-    if (!quiet) notify.error(apiErrorMessage(e, 'Failed to load the log'))
+    if (!quiet && seq === loadSeq) notify.error(apiErrorMessage(e, 'Failed to load the log'))
   } finally {
-    inFlight = false
-    if (!quiet) loading.value = false
+    if (seq === loadSeq) {
+      inFlight = false
+      loading.value = false
+    }
   }
 }
 
@@ -192,8 +204,11 @@ const RELOAD_WINDOW = 400
 
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
 let inFlight = false
+let loadSeq = 0
+let dropOlder = false
 
-function scheduleLoad() {
+function scheduleLoad(trimmed = false) {
+  if (trimmed) dropOlder = true
   if (reloadTimer) return
 
   reloadTimer = setTimeout(() => {
@@ -207,7 +222,8 @@ function scheduleLoad() {
       return
     }
 
-    void load(true)
+    void load(true, !dropOlder)
+    dropOlder = false
   }, RELOAD_WINDOW)
 }
 
@@ -217,6 +233,8 @@ async function loadMore() {
   loadingMore.value = true
   try {
     const res = await reqlogsApi.list(params(last.id))
+    // The list was replaced meanwhile, and this page follows the old one.
+    if (entries.value.at(-1)?.id !== last.id) return
     entries.value = entries.value.concat(res.data.entries ?? [])
     more.value = res.data.more
   } catch (e) {
@@ -666,6 +684,9 @@ async function setPaused(e: Event) {
 // list is reloaded or left alone. A response fills in the row it belongs
 // to, a mark or a save reshapes it.
 useLiveEvents({
+  // The stream opened, perhaps again: what came while it was down was
+  // never announced here.
+  hello: () => scheduleLoad(),
   'reqlog.request': (s: LogSummary) => {
     if (saved.value) return
     if (filtered.value) {
@@ -733,7 +754,7 @@ useLiveEvents({
     // Retention names no ids: it dropped the oldest, which this page may
     // never have loaded, so the list is read again.
     if (d.trimmed) {
-      scheduleLoad()
+      scheduleLoad(true)
 
       return
     }

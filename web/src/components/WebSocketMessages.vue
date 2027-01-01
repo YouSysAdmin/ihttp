@@ -48,12 +48,19 @@ async function load(reset = false) {
   }
 }
 
+// The message last asked for.
+let asked = 0
+
 async function open(m: WsMessageSummary) {
+  const id = props.entryId
+  asked = m.seq
   try {
-    const res = await reqlogsApi.message(props.entryId, m.seq)
+    const res = await reqlogsApi.message(id, m.seq)
+    // A slower answer must not replace what was opened since.
+    if (id !== props.entryId || asked !== m.seq) return
     selected.value = res.data.message
   } catch {
-    selected.value = null
+    if (id === props.entryId && asked === m.seq) selected.value = null
   }
 }
 

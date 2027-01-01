@@ -185,20 +185,22 @@ async function remove(i: number) {
             <tbody>
               <tr v-for="(r, i) in rules" :key="i">
                 <td>
-                  <code v-if="r.url">{{ r.url }}</code
-                  ><span v-else class="text-muted">-</span>
+                  <code v-if="r.url">{{ r.url }}</code><span v-else class="text-muted">-</span>
                 </td>
                 <td>
-                  <code v-if="r.header_key">{{ r.header_key }}</code
-                  ><span v-else class="text-muted">-</span>
+                  <code v-if="r.header_key">{{ r.header_key }}</code><span v-else class="text-muted"
+                    >-</span
+                  >
                 </td>
                 <td>
-                  <code v-if="r.header_value">{{ r.header_value }}</code
-                  ><span v-else class="text-muted">-</span>
+                  <code v-if="r.header_value">{{ r.header_value }}</code><span
+                    v-else
+                    class="text-muted"
+                    >-</span
+                  >
                 </td>
                 <td>
-                  <code v-if="r.body">{{ r.body }}</code
-                  ><span v-else class="text-muted">-</span>
+                  <code v-if="r.body">{{ r.body }}</code><span v-else class="text-muted">-</span>
                 </td>
                 <td>
                   <div class="table-actions">
