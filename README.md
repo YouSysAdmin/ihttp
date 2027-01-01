@@ -490,7 +490,8 @@ agent may be a model on somebody else's hardware:
   never redacted, because a command with a masked token would not run,
   and it says so in its own output.
 - nothing changes without `--allow-write`, which adds opening a project,
-  re-sending a request and answering a held exchange.
+  re-sending a request, answering a held exchange and adding or
+  switching a rule.
 
 ## Filter language
 

@@ -42,7 +42,7 @@ Read-only by default:
 | `log_get`        | one exchange in full: headers, timing breakdown, bodies                      |
 | `log_body`       | one side's body, up to 256 KiB, when `log_get` cut it short                  |
 | `log_curl`       | the exchange as a `curl` command and a `fetch()` call                        |
-| `rules_list`     | what the proxy is doing to traffic on your behalf                            |
+| `rules_list`     | what the proxy is doing to traffic on your behalf, and how often it did      |
 | `intercept_list` | what is held and waiting                                                     |
 | `filter_help`    | the whole filter vocabulary                                                  |
 
@@ -56,9 +56,11 @@ With `--allow-write`:
 |                     |                                                                             |
 |---------------------|-----------------------------------------------------------------------------|
 | `project_open`      | open a project, which changes what the proxy logs from that moment          |
-| `sender_send`       | re-send a captured exchange, optionally edited. The request really goes out |
+| `sender_send`       | re-send a captured exchange, optionally with another method, URL, body or headers. The request really goes out |
 | `intercept_forward` | let a held exchange through                                                 |
 | `intercept_drop`    | refuse one. The client gets a 502                                           |
+| `rule_add`          | add a [rule](rules.md), which applies to everybody's traffic at once        |
+| `rule_switch`       | turn a rule on or off                                                       |
 
 ## The privacy boundary
 

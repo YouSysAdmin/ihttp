@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +21,8 @@ import (
 // Options tune the tool set.
 type Options struct {
 	// AllowWrite adds the tools that change something: opening a
-	// project, sending a request, answering a held exchange. Off by
+	// project, sending a request, answering a held exchange, adding a
+	// rule or switching one. Off by
 	// default, so an agent given this server can look and not touch.
 	AllowWrite bool
 
@@ -49,6 +52,8 @@ func Tools(c *Client, opts Options) []Tool {
 			senderSendTool(c, r),
 			interceptForwardTool(c),
 			interceptDropTool(c),
+			ruleAddTool(c),
+			ruleSwitchTool(c),
 		)
 	}
 
@@ -391,58 +396,6 @@ func logCurlTool(c *Client) Tool {
 	}
 }
 
-func rulesListTool(c *Client) Tool {
-	return Tool{
-		Name: "rules_list",
-		Description: "The open project's traffic rules: what the proxy is doing to matching traffic " +
-			"on the operator's behalf - mocking, blocking, rewriting, delaying. Worth reading " +
-			"before concluding a response came from the real backend.",
-		InputSchema: schema(noArgs),
-		Call: func(ctx context.Context, _ jsontext.Value) (string, error) {
-			var out struct {
-				Settings struct {
-					Rules []struct {
-						Enabled bool   `json:"enabled"`
-						Name    string `json:"name"`
-						URL     string `json:"url"`
-						Method  string `json:"method"`
-						Filter  string `json:"filter"`
-						Action  struct {
-							Type string `json:"type"`
-						} `json:"action"`
-					} `json:"rules"`
-				} `json:"settings"`
-			}
-
-			if err := c.get(ctx, "/project/settings", nil, &out); err != nil {
-				return "", err
-			}
-
-			rules := out.Settings.Rules
-			if len(rules) == 0 {
-				return "No rules: every response came from the real upstream.", nil
-			}
-
-			var b strings.Builder
-			for _, rule := range rules {
-				state := "off"
-				if rule.Enabled {
-					state = "on "
-				}
-
-				match := strings.TrimSpace(strings.Join([]string{rule.Method, rule.URL, rule.Filter}, " "))
-				if match == "" {
-					match = "every request"
-				}
-
-				fmt.Fprintf(&b, "%s  %-18s %s  <- %s\n", state, rule.Action.Type, match, rule.Name)
-			}
-
-			return b.String(), nil
-		},
-	}
-}
-
 func interceptListTool(c *Client, r Redactor) Tool {
 	return Tool{
 		Name: "intercept_list",
@@ -536,6 +489,22 @@ func projectOpenTool(c *Client) Tool {
 	}
 }
 
+// editHeaders takes the headers named in set and in remove out of h and
+// puts the ones in set back with their new values, in order of name.
+func editHeaders(h httpmsg.Headers, set map[string]string, remove []string) httpmsg.Headers {
+	gone := append(slices.Collect(maps.Keys(set)), remove...)
+
+	out := slices.DeleteFunc(slices.Clone(h), func(x httpmsg.Header) bool {
+		return slices.ContainsFunc(gone, func(name string) bool { return strings.EqualFold(name, x.Name) })
+	})
+
+	for _, name := range slices.Sorted(maps.Keys(set)) {
+		out = append(out, httpmsg.Header{Name: name, Value: set[name]})
+	}
+
+	return out
+}
+
 func senderSendTool(c *Client, r Redactor) Tool {
 	return Tool{
 		Name: "sender_send",
@@ -546,14 +515,19 @@ func senderSendTool(c *Client, r Redactor) Tool {
 			`"from_log_id":{"type":"string","description":"The exchange to copy, from log_search."},` +
 			`"method":{"type":"string","description":"Override the method."},` +
 			`"url":{"type":"string","description":"Override the URL."},` +
+			`"headers":{"type":"object","additionalProperties":{"type":"string"},` +
+			`"description":"Headers to set, by name. Each replaces the one the exchange had, the rest stay."},` +
+			`"remove_headers":{"type":"array","items":{"type":"string"},"description":"Headers to leave out."},` +
 			`"body":{"type":"string","description":"Override the body."}` +
 			`},"required":["from_log_id"],"additionalProperties":false}`),
 		Call: func(ctx context.Context, args jsontext.Value) (string, error) {
 			var in struct {
-				FromLogID string `json:"from_log_id"`
-				Method    string `json:"method"`
-				URL       string `json:"url"`
-				Body      string `json:"body"`
+				FromLogID     string            `json:"from_log_id"`
+				Method        string            `json:"method"`
+				URL           string            `json:"url"`
+				Headers       map[string]string `json:"headers"`
+				RemoveHeaders []string          `json:"remove_headers"`
+				Body          string            `json:"body"`
 			}
 
 			if err := decodeArgs(args, &in); err != nil {
@@ -578,7 +552,7 @@ func senderSendTool(c *Client, r Redactor) Tool {
 
 			// Only what was asked for is changed: the clone already
 			// carries the original's method, URL, headers and body.
-			if in.Method != "" || in.URL != "" || in.Body != "" {
+			if in.Method != "" || in.URL != "" || in.Body != "" || len(in.Headers)+len(in.RemoveHeaders) > 0 {
 				var current struct {
 					Request struct {
 						Method  string          `json:"method"`
@@ -597,7 +571,7 @@ func senderSendTool(c *Client, r Redactor) Tool {
 					"method":  cmp.Or(in.Method, current.Request.Method),
 					"url":     cmp.Or(in.URL, current.Request.URL),
 					"proto":   current.Request.Proto,
-					"headers": current.Request.Headers,
+					"headers": editHeaders(current.Request.Headers, in.Headers, in.RemoveHeaders),
 				}
 
 				// Left out, the stored bytes are kept. Sent back they would
